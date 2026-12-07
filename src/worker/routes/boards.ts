@@ -6,7 +6,7 @@ import { all, badRequest, first, now, run, toColumn, toGroup, toItem, toView, ne
 import { requireBoard, requireWorkspace } from "../lib/perms";
 import { COLUMN_TYPE_MAP, GROUP_COLORS, newId, valueToText } from "../../shared/columns";
 import { withComputed } from "../../shared/derived";
-import { broadcast, logActivity, track } from "../lib/events";
+import { broadcast, logActivity, track, indexBoardLater } from "../lib/events";
 import { TEMPLATES, instantiateBoard, templateList, type BoardSpec } from "../lib/templates";
 import { createItem } from "../lib/items";
 
@@ -77,6 +77,7 @@ r.post("/", async (c) => {
   }
   if (body.name) spec.name = body.name;
   const id = await instantiateBoard(c.env, body.workspaceId, uid, spec, { folderId: body.folderId, kind: body.kind, withItems: body.withItems });
+  indexBoardLater(c.env, c.executionCtx, body.workspaceId, id);
   track(c.env, "board.created", [body.workspaceId, body.template ?? "custom"]);
   return c.json({ id });
 });
@@ -174,6 +175,7 @@ r.post("/:id/duplicate", async (c) => {
   const spec = await boardToSpec(c.env, board, body.withItems);
   spec.name = body.name ?? `${board.name} (copy)`;
   const id = await instantiateBoard(c.env, board.workspace_id, uid, spec, { folderId: board.folder_id, kind: board.kind, withItems: body.withItems });
+  indexBoardLater(c.env, c.executionCtx, board.workspace_id, id);
   return c.json({ id });
 });
 
@@ -517,6 +519,8 @@ r.post("/:id/import", async (c) => {
   for (const col of columns) await run(c.env.DB, "UPDATE columns SET settings = ? WHERE id = ?", JSON.stringify(col.settings), col.id);
   for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
   logActivity(c.env, c.executionCtx, { boardId: id, userId: uid, action: "imported", newValue: `${created} items` });
+  const ws = await first<{ workspace_id: string }>(c.env.DB, "SELECT workspace_id FROM boards WHERE id = ?", id);
+  if (ws && created) indexBoardLater(c.env, c.executionCtx, ws.workspace_id, id);
   return c.json({ created });
 });
 

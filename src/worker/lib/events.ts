@@ -17,6 +17,11 @@ export function emit(env: Env, ctx: Waiter, event: Omit<DomainEvent, "at">) {
   track(env, e.type, [e.workspaceId, e.boardId]);
 }
 
+/** Ask the queue consumer to embed every item on a board (after template / import / AI bulk creation). */
+export function indexBoardLater(env: Env, ctx: Waiter, workspaceId: string, boardId: string) {
+  ctx.waitUntil(env.EVENTS.send({ type: "board.index", workspaceId, boardId, at: now() } as DomainEvent).catch(() => undefined));
+}
+
 export function broadcast(env: Env, ctx: Waiter, boardId: string, event: RealtimeEvent) {
   ctx.waitUntil(publish(env, `board:${boardId}`, event));
 }

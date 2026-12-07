@@ -15,6 +15,11 @@ export async function handleQueue(batch: MessageBatch<DomainEvent>, env: Env, ct
   const toIndex = new Set<string>();
   for (const msg of batch.messages) {
     const e = msg.body;
+    if (e.type === "board.index") {
+      await indexBoard(env, e.boardId).catch((err) => console.warn("board indexing skipped", String(err)));
+      msg.ack();
+      continue;
+    }
     try {
       await runAutomationsForEvent(env, ctx, e);
       await assignmentNotifications(env, e);
@@ -75,8 +80,17 @@ async function deliverWebhooks(env: Env, e: DomainEvent) {
 }
 
 /** Upsert item embeddings into Vectorize for semantic search and the AI assistant. */
+async function indexBoard(env: Env, boardId: string) {
+  const ids = (await all<{ id: string }>(env.DB, "SELECT id FROM items WHERE board_id = ? AND deleted_at IS NULL ORDER BY created_at LIMIT 2000", boardId)).map((r) => r.id);
+  for (let i = 0; i < ids.length; i += 50) await indexItems(env, ids.slice(i, i + 50));
+}
+
 export async function indexItems(env: Env, itemIds: string[]) {
   if (!env.VECTORS || !env.AI) return;
+  if (itemIds.length > 50) {
+    for (let i = 0; i < itemIds.length; i += 50) await indexItems(env, itemIds.slice(i, i + 50));
+    return;
+  }
   const rows = await all(env.DB, `SELECT i.*, b.workspace_id, g.name AS group_name FROM items i JOIN boards b ON b.id = i.board_id JOIN groups_ g ON g.id = i.group_id WHERE i.id IN (${qs(itemIds.length)}) AND i.deleted_at IS NULL`, ...itemIds);
   if (!rows.length) return;
   const boardIds = [...new Set(rows.map((r) => r.board_id as string))];

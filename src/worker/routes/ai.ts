@@ -9,7 +9,7 @@ import { boardColumns, createItem, getItem, setColumnValue, type Actor } from ".
 import { loadBundle } from "./boards";
 import { instantiateBoard, type BoardSpec } from "../lib/templates";
 import { COLUMN_TYPE_MAP, newId, PALETTE } from "../../shared/columns";
-import { track, type Waiter } from "../lib/events";
+import { track, type Waiter, indexBoardLater } from "../lib/events";
 import { HTTPException } from "hono/http-exception";
 
 const r = new Hono<AppEnv>();
@@ -280,6 +280,7 @@ r.post("/build-board", async (c) => {
       }),
   };
   const id = await instantiateBoard(c.env, body.workspaceId, uid, full, { folderId: body.folderId });
+  indexBoardLater(c.env, c.executionCtx, body.workspaceId, id);
   return c.json({ id });
 });
 

@@ -16,7 +16,7 @@
 
   "vars": {
     "APP_NAME": "Daywin",
-    "APP_URL": "",
+    "APP_URL": "https://daywin.samuel-1e5.workers.dev",
     "EMAIL_FROM": "",
     "AI_TEXT_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "AI_EMBED_MODEL": "@cf/baai/bge-base-en-v1.5",
@@ -28,11 +28,11 @@
 
   // Primary relational store
   "d1_databases": [
-    { "binding": "DB", "database_name": "daywin-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "daywin-db", "database_id": "635e5192-c8b3-4677-bb7f-16ac3b761fae", "migrations_dir": "migrations" }
   ],
 
   // Sessions, caches, rate-limit-free fast lookups
-  "kv_namespaces": [{ "binding": "KV", "id": "00000000000000000000000000000000" }],
+  "kv_namespaces": [{ "binding": "KV", "id": "3d9d73fe03d04bb2b301e70e137f5eb6" }],
 
   // File attachments, avatars, exports
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "daywin-files" }],

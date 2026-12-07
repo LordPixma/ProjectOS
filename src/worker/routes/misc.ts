@@ -89,12 +89,14 @@ r.get("/search", async (c) => {
 
   let items: Record<string, unknown>[] = [];
   let semantic = false;
+  let semanticNote: string | undefined;
   if (mode === "semantic" && c.env.VECTORS && c.env.AI) {
     try {
       const vec = await embed(c.env, q);
       const res = await c.env.VECTORS.query(vec, { topK: 30, returnMetadata: "none", ...(wsId ? { filter: { workspace_id: wsId } } : {}) });
       const allowed = new Set(boardIds);
       const ids = res.matches.map((m) => m.id);
+      if (!ids.length) semanticNote = "no indexed items yet";
       if (ids.length) {
         const rows = await all(c.env.DB, `SELECT i.id, i.name, i.board_id, i.group_id, i.vals, b.name AS board_name FROM items i JOIN boards b ON b.id = i.board_id WHERE i.id IN (${qs(ids.length)}) AND i.deleted_at IS NULL`, ...ids);
         const score = new Map(res.matches.map((m) => [m.id, m.score]));
@@ -102,7 +104,8 @@ r.get("/search", async (c) => {
         semantic = true;
       }
     } catch (e) {
-      console.warn("semantic search unavailable", e);
+      semanticNote = `semantic search unavailable: ${String(e).slice(0, 200)}`;
+      console.warn(semanticNote);
     }
   }
   if (!semantic) {
@@ -133,7 +136,7 @@ r.get("/search", async (c) => {
       for (const u of ups) if (!seen.has(u.id)) items.push(u);
     }
   }
-  return c.json({ items: items.slice(0, 50), boards, docs, semantic });
+  return c.json({ items: items.slice(0, 50), boards, docs, semantic, ...(semanticNote ? { semanticNote } : {}) });
 });
 
 // ---- Recently updated items (home feed) ----

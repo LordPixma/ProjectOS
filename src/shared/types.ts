@@ -507,7 +507,8 @@ export interface DomainEvent {
     | "item.deleted"
     | "update.created"
     | "form.submitted"
-    | "column.changed";
+    | "column.changed"
+    | "board.index"; // internal: (re)embed every item on a board after bulk creation
   workspaceId: ID;
   boardId: ID;
   itemId?: ID;
