@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens — every component uses these CSS variables so light/dark just swaps values. */
+:root {
+  --bg: #f6f7fb;
+  --surface: #ffffff;
+  --surface-2: #f5f6f8;
+  --surface-3: #eceff8;
+  --hover: #dcdfec;
+  --border: #d0d4e4;
+  --border-soft: #e6e9ef;
+  --text: #323338;
+  --text-2: #676879;
+  --text-3: #9699a6;
+  --primary: #0073ea;
+  --primary-hover: #0060b9;
+  --primary-soft: #cce5ff;
+  --brand: #6161ff;
+  --danger: #df2f4a;
+  --success: #00c875;
+  --warning: #fdab3d;
+  --selected: #cce5ff;
+  --shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.08);
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #181b34;
+  --surface: #1f2240;
+  --surface-2: #292f4c;
+  --surface-3: #30365a;
+  --hover: #3a4170;
+  --border: #4b4e69;
+  --border-soft: #393e5e;
+  --text: #d5d8df;
+  --text-2: #b0b3c3;
+  --text-3: #8a8ea6;
+  --primary: #3d8bfd;
+  --primary-hover: #5c9dfd;
+  --primary-soft: #133774;
+  --selected: #133774;
+  --shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-hover: var(--hover);
+  --color-line: var(--border);
+  --color-line-soft: var(--border-soft);
+  --color-fg: var(--text);
+  --color-fg-2: var(--text-2);
+  --color-fg-3: var(--text-3);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-brand: var(--brand);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-selected: var(--selected);
+  --font-sans: "Figtree", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --shadow-pop: var(--shadow);
+  --shadow-card: var(--shadow-sm);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply bg-bg text-fg font-sans antialiased;
+  font-size: 14px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* ---- primitives ---- */
+@layer components {
+.btn, .btn-primary, .btn-ghost, .btn-outline, .btn-danger {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 h-8 text-sm font-medium transition-colors select-none whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed;
+}
+.btn-primary {
+  @apply bg-primary text-white hover:bg-primary-hover;
+}
+.btn-ghost {
+  @apply text-fg hover:bg-hover;
+}
+.btn-outline {
+  @apply border border-line text-fg hover:bg-hover;
+}
+.btn-danger {
+  @apply bg-danger text-white hover:opacity-90;
+}
+.btn-sm {
+  @apply h-7 px-2 text-xs;
+}
+.icon-btn {
+  @apply inline-flex items-center justify-center rounded-md w-8 h-8 text-fg-2 hover:bg-hover hover:text-fg transition-colors;
+}
+.input {
+  @apply w-full rounded-md border border-line bg-surface px-3 h-9 text-sm text-fg outline-none focus:border-primary placeholder:text-fg-3;
+}
+textarea.input {
+  @apply h-auto py-2;
+}
+.card {
+  @apply bg-surface rounded-xl border border-line-soft shadow-card;
+}
+.menu {
+  @apply bg-surface rounded-lg shadow-pop border border-line-soft py-1.5 min-w-[180px] z-50;
+}
+.menu-item {
+  @apply flex w-full items-center gap-2 px-3 py-1.5 text-sm text-fg hover:bg-hover cursor-pointer text-left;
+}
+.label {
+  @apply text-xs font-medium text-fg-2 mb-1 block;
+}
+.chip {
+  @apply inline-flex items-center gap-1 rounded-full px-2 h-6 text-xs font-medium;
+}
+.kbd {
+  @apply inline-flex items-center rounded border border-line px-1.5 text-[11px] text-fg-3 font-mono;
+}
+
+/* table cells */
+.cell {
+  @apply h-9 border-r border-b border-line-soft flex items-center justify-center text-[13px] relative overflow-hidden;
+}
+
+.prose-dw h1 { @apply text-2xl font-bold mt-4 mb-2; }
+.prose-dw h2 { @apply text-xl font-bold mt-4 mb-2; }
+.prose-dw h3 { @apply text-lg font-semibold mt-3 mb-1; }
+.prose-dw p { @apply my-1.5 leading-relaxed; }
+.prose-dw ul { @apply list-disc pl-6 my-1.5; }
+.prose-dw ol { @apply list-decimal pl-6 my-1.5; }
+.prose-dw li { @apply my-0.5; }
+.prose-dw blockquote { @apply border-l-4 border-line pl-3 text-fg-2 my-2; }
+.prose-dw code { @apply bg-surface-2 rounded px-1 py-0.5 text-[0.9em] font-mono; }
+.prose-dw pre { @apply bg-surface-2 rounded-lg p-3 my-2 overflow-x-auto text-[13px]; }
+.prose-dw pre code { @apply bg-transparent p-0; }
+.prose-dw a { @apply text-primary underline; }
+.prose-dw hr { @apply border-line my-4; }
+.prose-dw table { @apply border-collapse my-2; }
+.prose-dw td, .prose-dw th { @apply border border-line px-2 py-1; }
+.prose-dw .mention { @apply text-primary bg-primary-soft rounded px-1 font-medium no-underline; }
+.prose-dw .task { @apply list-none -ml-5; }
+}
+
+@keyframes dw-pop { from { opacity: 0; transform: scale(0.97) translateY(-4px); } to { opacity: 1; transform: none; } }
+.animate-pop { animation: dw-pop 0.12s ease-out; }
+@keyframes dw-slide { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.animate-slide { animation: dw-slide 0.18s ease-out; }
+@keyframes dw-celebrate { 0% { transform: scale(1); } 50% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.animate-celebrate { animation: dw-celebrate 0.35s ease-out; }

@@ -1,0 +1,76 @@
+import { StrictMode, Suspense, lazy } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import "./index.css";
+import { AppProvider, useApp } from "./lib/app";
+import { Toaster } from "./lib/toast";
+import { ConfirmHost, PageLoader, PromptHost } from "./components/ui";
+import { Layout } from "./components/Layout";
+import { AuthPage, InvitePage } from "./pages/Auth";
+
+const HomePage = lazy(() => import("./pages/Home"));
+const BoardPage = lazy(() => import("./pages/BoardPage"));
+const MyWorkPage = lazy(() => import("./pages/MyWork"));
+const InboxPage = lazy(() => import("./pages/Inbox"));
+const DocPage = lazy(() => import("./pages/DocPage"));
+const DashboardPage = lazy(() => import("./pages/DashboardPage"));
+const GoalsPage = lazy(() => import("./pages/GoalsPage"));
+const WorkspaceSettings = lazy(() => import("./pages/WorkspaceSettings"));
+const AccountPage = lazy(() => import("./pages/Account"));
+const PublicFormPage = lazy(() => import("./pages/PublicForm"));
+const PublicBoardPage = lazy(() => import("./pages/PublicBoard"));
+const TrashPage = lazy(() => import("./pages/Trash"));
+
+function Protected({ children }: { children: React.ReactNode }) {
+  const { me, loading } = useApp();
+  const loc = useLocation();
+  if (loading) return <div className="h-full flex"><PageLoader /></div>;
+  if (!me) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
+  return <>{children}</>;
+}
+
+function App() {
+  return (
+    <Suspense fallback={<div className="h-full flex"><PageLoader /></div>}>
+      <Routes>
+        <Route path="/login" element={<AuthPage mode="login" />} />
+        <Route path="/signup" element={<AuthPage mode="signup" />} />
+        <Route path="/invite/:token" element={<InvitePage />} />
+        <Route path="/f/:token" element={<PublicFormPage />} />
+        <Route path="/share/:token" element={<PublicBoardPage />} />
+        <Route
+          element={
+            <Protected>
+              <Layout />
+            </Protected>
+          }
+        >
+          <Route index element={<HomePage />} />
+          <Route path="my-work" element={<MyWorkPage />} />
+          <Route path="inbox" element={<InboxPage />} />
+          <Route path="boards/:id" element={<BoardPage />} />
+          <Route path="docs/:id" element={<DocPage />} />
+          <Route path="dashboards/:id" element={<DashboardPage />} />
+          <Route path="goals" element={<GoalsPage />} />
+          <Route path="workspace" element={<WorkspaceSettings />} />
+          <Route path="account" element={<AccountPage />} />
+          <Route path="trash" element={<TrashPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </Suspense>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <AppProvider>
+        <App />
+        <Toaster />
+        <ConfirmHost />
+        <PromptHost />
+      </AppProvider>
+    </BrowserRouter>
+  </StrictMode>,
+);

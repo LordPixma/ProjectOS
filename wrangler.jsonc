@@ -1,0 +1,73 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "daywin",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // React SPA served from Workers Static Assets; /api and /ws hit the Worker first.
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/ws/*"],
+    "binding": "ASSETS"
+  },
+
+  "observability": { "enabled": true },
+
+  "vars": {
+    "APP_NAME": "Daywin",
+    "APP_URL": "",
+    "EMAIL_FROM": "",
+    "AI_TEXT_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "AI_EMBED_MODEL": "@cf/baai/bge-base-en-v1.5",
+    "AI_GATEWAY_ID": "",
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    "TURNSTILE_SITE_KEY": ""
+  },
+
+  // Primary relational store
+  "d1_databases": [
+    { "binding": "DB", "database_name": "daywin-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+
+  // Sessions, caches, rate-limit-free fast lookups
+  "kv_namespaces": [{ "binding": "KV", "id": "00000000000000000000000000000000" }],
+
+  // File attachments, avatars, exports
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "daywin-files" }],
+
+  // Realtime rooms (per board / per user / per doc) using WebSocket Hibernation
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "RealtimeRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RealtimeRoom"] }],
+
+  // Domain-event bus: automations, notifications, search indexing, webhooks, emails
+  "queues": {
+    "producers": [{ "binding": "EVENTS", "queue": "daywin-events" }],
+    "consumers": [{ "queue": "daywin-events", "max_batch_size": 25, "max_batch_timeout": 2, "max_retries": 3, "dead_letter_queue": "daywin-events-dlq" }]
+  },
+
+  // Durable, multi-step automation runs (supports "wait N days" actions)
+  "workflows": [{ "name": "daywin-automation", "binding": "AUTOMATION_WORKFLOW", "class_name": "AutomationWorkflow" }],
+
+  // Due-date reminders, "date arrives" + recurring automations, daily digests
+  "triggers": { "crons": ["*/15 * * * *", "0 7 * * *"] },
+
+  // Workers AI + Vectorize semantic search
+  "ai": { "binding": "AI", "remote": true },
+  "vectorize": [{ "binding": "VECTORS", "index_name": "daywin-items", "remote": true }],
+
+  // Usage analytics
+  "analytics_engine_datasets": [{ "binding": "ANALYTICS", "dataset": "daywin_events" }],
+
+  // Brute-force protection on auth + public forms
+  "ratelimits": [
+    { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "API_LIMITER", "namespace_id": "1002", "simple": { "limit": 600, "period": 60 } }
+  ],
+
+  // Outbound notification emails (Cloudflare Email Service). Optional: leave EMAIL_FROM empty to disable.
+  "send_email": [{ "name": "EMAIL" }]
+}

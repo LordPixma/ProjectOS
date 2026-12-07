@@ -1,0 +1,150 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { api } from "../lib/api";
+import { useApp } from "../lib/app";
+import { Spinner } from "../components/ui";
+
+export function Logo({ size = 28 }: { size?: number }) {
+  return (
+    <span className="inline-flex items-center gap-2 font-bold text-lg">
+      <img src="/favicon.svg" width={size} height={size} alt="" />
+      <span>Daywin</span>
+    </span>
+  );
+}
+
+/** Cloudflare Turnstile widget (only rendered when a site key is configured). */
+export function Turnstile({ siteKey, onToken }: { siteKey: string; onToken: (t: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const w = window as unknown as { turnstile?: { render: (el: HTMLElement, o: object) => void } };
+    const render = () => ref.current && w.turnstile?.render(ref.current, { sitekey: siteKey, callback: onToken });
+    if (w.turnstile) render();
+    else {
+      const s = document.createElement("script");
+      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+      s.async = true;
+      s.onload = render;
+      document.head.appendChild(s);
+    }
+  }, [siteKey, onToken]);
+  return <div ref={ref} className="my-2" />;
+}
+
+export function AuthPage({ mode }: { mode: "login" | "signup" }) {
+  const { refreshMe, config, me } = useApp();
+  const nav = useNavigate();
+  const [params] = useSearchParams();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [token, setToken] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const next = params.get("next") || "/";
+  const invite = params.get("invite") ?? undefined;
+
+  useEffect(() => {
+    if (me) nav(next, { replace: true });
+  }, [me, nav, next]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      if (mode === "signup") await api.post("/auth/signup", { email, password, name, invite, turnstileToken: token || undefined });
+      else await api.post("/auth/login", { email, password });
+      await refreshMe();
+      nav(next, { replace: true });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-full flex">
+      <div className="hidden lg:flex flex-1 bg-gradient-to-br from-[#6161ff] via-[#5034ff] to-[#00c875] text-white p-12 flex-col justify-between">
+        <Logo />
+        <div>
+          <h1 className="text-4xl font-bold leading-tight max-w-md">Plan, track and ship work — together, in real time.</h1>
+          <p className="mt-4 text-white/80 max-w-md">Boards, automations, dashboards, docs and AI — running entirely on Cloudflare's global network.</p>
+          <div className="mt-8 grid grid-cols-3 gap-3 max-w-md">
+            {[["#00c875", "Done"], ["#fdab3d", "Working on it"], ["#df2f4a", "Stuck"]].map(([c, l]) => (
+              <div key={l} className="rounded-md h-9 flex items-center justify-center text-sm font-medium" style={{ background: c }}>{l}</div>
+            ))}
+          </div>
+        </div>
+        <div className="text-white/60 text-sm">Workers · D1 · Durable Objects · R2 · Queues · Workflows · Workers AI · Vectorize</div>
+      </div>
+      <div className="flex-1 flex items-center justify-center p-6">
+        <form onSubmit={submit} className="w-full max-w-sm">
+          <div className="lg:hidden mb-8"><Logo /></div>
+          <h2 className="text-2xl font-bold mb-1">{mode === "login" ? "Log in to your account" : "Create your account"}</h2>
+          <p className="text-fg-2 mb-6">{mode === "login" ? "Welcome back 👋" : invite ? "You've been invited to join a workspace." : "Free, fast, and yours."}</p>
+          {mode === "signup" && (
+            <label className="label">Full name<input required className="input mt-1 mb-3" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></label>
+          )}
+          <label className="label">Email<input required type="email" className="input mt-1 mb-3" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <label className="label">Password<input required type="password" minLength={mode === "signup" ? 8 : 1} className="input mt-1 mb-3" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+          {mode === "signup" && config?.turnstileSiteKey && <Turnstile siteKey={config.turnstileSiteKey} onToken={setToken} />}
+          {error && <div className="text-danger text-sm mb-3">{error}</div>}
+          <button className="btn-primary w-full h-10" disabled={busy}>{busy ? <Spinner size={16} className="text-white" /> : mode === "login" ? "Log in" : "Sign up"}</button>
+          <p className="text-sm text-fg-2 mt-5 text-center">
+            {mode === "login" ? (
+              <>Don't have an account? <Link className="text-primary" to={`/signup${params.toString() ? "?" + params : ""}`}>Sign up</Link></>
+            ) : (
+              <>Already have an account? <Link className="text-primary" to={`/login${params.toString() ? "?" + params : ""}`}>Log in</Link></>
+            )}
+          </p>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export function InvitePage() {
+  const { token } = useParams();
+  const { me, loading, refreshWorkspaces, setWorkspaceId } = useApp();
+  const nav = useNavigate();
+  const [info, setInfo] = useState<{ valid: boolean; workspaceName?: string; inviter?: string } | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    api.get<{ valid: boolean; workspaceName?: string; inviter?: string }>(`/auth/invites/${token}`).then(setInfo).catch(() => setInfo({ valid: false }));
+  }, [token]);
+  if (loading || !info) return <div className="h-full flex items-center justify-center"><Spinner /></div>;
+  if (!info.valid) return <div className="h-full flex items-center justify-center text-fg-2">This invite link has expired or is invalid.</div>;
+  return (
+    <div className="h-full flex items-center justify-center p-6">
+      <div className="card p-8 max-w-md w-full text-center">
+        <Logo />
+        <h2 className="text-xl font-bold mt-6">{info.inviter} invited you to “{info.workspaceName}”</h2>
+        {err && <p className="text-danger mt-2">{err}</p>}
+        {me ? (
+          <button
+            className="btn-primary mt-6 w-full"
+            onClick={async () => {
+              try {
+                const r = await api.post<{ workspaceId: string }>(`/auth/invites/${token}/accept`);
+                await refreshWorkspaces();
+                setWorkspaceId(r.workspaceId);
+                nav("/");
+              } catch (e) {
+                setErr((e as Error).message);
+              }
+            }}
+          >
+            Join workspace
+          </button>
+        ) : (
+          <div className="flex gap-2 mt-6">
+            <Link className="btn-primary flex-1" to={`/signup?invite=${token}&next=/`}>Sign up</Link>
+            <Link className="btn-outline flex-1" to={`/login?next=/invite/${token}`}>Log in</Link>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

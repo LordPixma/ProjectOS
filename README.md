@@ -1,0 +1,156 @@
+# Daywin
+
+Daywin is a work-management platform in the style of monday.com and ClickUp. It is built to run entirely on Cloudflare: the Worker serves the API and the React app, and everything else runs on Cloudflare's own services.
+
+- **Boards:** typed columns, groups and subitems.
+- **Views:** eight kinds, from tables and kanbans to timelines and workload.
+- **Automation:** a no-code automation builder, plus outgoing webhooks.
+- **Collaboration:** dashboards, docs, goals, forms, real-time editing with presence, and an inbox.
+- **AI:** an assistant that knows your boards.
+
+See **[FEATURES.md](FEATURES.md)** for the full feature set and how it compares with monday.com, ClickUp, Asana and others.
+
+## Cloudflare architecture
+
+```
+             ┌─────────────────────────── Cloudflare edge ───────────────────────────┐
+ Browser ──► │ Worker (Hono)  ─ /api/*  REST + auth + rate limiting                  │
+   ▲  ws     │   │            ─ /ws/*   ──► Durable Objects (RealtimeRoom, hibernating │
+   └─────────┤   │                          WebSockets: board, user, doc rooms)       │
+             │   │            ─ /*      ──► Workers Static Assets (React SPA)          │
+             │   ├─► D1 (SQLite)       boards, items (JSON values), updates, …        │
+             │   ├─► KV                sessions, JWKS cache, cron dedupe              │
+             │   ├─► R2                files & avatars (range requests)               │
+             │   ├─► Queues ─► consumer: automations, notifications, webhooks,        │
+             │   │                       Vectorize indexing (with a dead-letter queue)│
+             │   ├─► Workflows         durable automations (waits, AI, email, hooks)  │
+             │   ├─► Workers AI (+ AI Gateway)  summaries, writing, board builder     │
+             │   ├─► Vectorize         semantic search / "ask your workspace"         │
+             │   ├─► Analytics Engine  product analytics events                       │
+             │   ├─► Rate Limiting     auth + API limits                              │
+             │   ├─► Email Service     mentions, reminders, invites (optional)        │
+             │   └─► Cron Triggers     date/recurring automations, reminders, purge   │
+             │ Turnstile (signup/forms) · Cloudflare Access SSO (optional)             │
+             └────────────────────────────────────────────────────────────────────────┘
+```
+
+| Product | Used for |
+|---|---|
+| Workers + Static Assets | API (Hono) and the SPA from one deployment; `run_worker_first` for `/api/*` and `/ws/*` |
+| D1 | Primary database (`migrations/`) |
+| Durable Objects (SQLite) | Real-time rooms with the WebSocket Hibernation API: presence, live edits, typing |
+| R2 | Attachments, file columns, avatars |
+| KV | Sessions (hashed tokens, 30-day TTL), Access JWKS cache, scheduler dedupe |
+| Queues | Domain-event bus with retries and a DLQ |
+| Workflows | Long-running automations (`wait`, AI fill, email, webhooks) with step retries |
+| Cron Triggers | Every 15 minutes: date-arrives and recurring automations. Daily: due reminders, cleanup, Trash purge |
+| Workers AI | Llama 3.3 70B (text), BGE base (embeddings) |
+| AI Gateway | Optional caching, logging and rate limits for AI calls (`AI_GATEWAY_ID`) |
+| Vectorize | Item embeddings for semantic search and RAG |
+| Analytics Engine | Event analytics (`daywin_events` dataset) |
+| Rate Limiting | `AUTH_LIMITER` (10/min) and `API_LIMITER` (600/min) |
+| Email Service (`send_email`) | Notification email; off while `EMAIL_FROM` is empty |
+| Turnstile | Bot protection on signup and public forms (optional) |
+| Access | Zero Trust SSO: users are created from the Access JWT (optional) |
+
+## Local development
+
+```bash
+npm install
+```
+
+```bash
+npm run db:migrate:local
+```
+
+```bash
+DW_OFFLINE=1 npm run dev
+```
+
+`DW_OFFLINE=1` keeps every binding local, so you don't need a Cloudflare login. Workers AI and Vectorize then fail gracefully: AI features show an error and search falls back to keywords. Drop the flag (after `npx wrangler login`) to use the real Workers AI and Vectorize from local dev.
+
+Other scripts: `npm run typecheck`, `npm run build`, `npm run cf-typegen`.
+
+## Deploying to Cloudflare
+
+1. Log in:
+
+   ```bash
+   npx wrangler login
+   ```
+
+2. Create the resources and paste the printed IDs into `wrangler.jsonc` (D1 `database_id`, KV `id`):
+
+   ```bash
+   npx wrangler d1 create daywin-db
+   ```
+
+   ```bash
+   npx wrangler kv namespace create KV
+   ```
+
+   ```bash
+   npx wrangler r2 bucket create daywin-files
+   ```
+
+   ```bash
+   npx wrangler queues create daywin-events
+   ```
+
+   ```bash
+   npx wrangler queues create daywin-events-dlq
+   ```
+
+   ```bash
+   npx wrangler vectorize create daywin-items --dimensions=768 --metric=cosine
+   ```
+
+   ```bash
+   npx wrangler vectorize create-metadata-index daywin-items --property-name=workspace_id --type=string
+   ```
+
+3. Apply the database schema:
+
+   ```bash
+   npm run db:migrate:remote
+   ```
+
+4. Deploy (builds the SPA and the Worker, then uploads both):
+
+   ```bash
+   npm run deploy
+   ```
+
+5. Optional settings in `wrangler.jsonc` → `vars`, or as secrets:
+   - `APP_URL`: public URL, used in email links.
+   - `EMAIL_FROM`: a sender on a domain onboarded to Cloudflare Email Service. This turns on email notifications.
+   - `TURNSTILE_SITE_KEY` (var) and `TURNSTILE_SECRET`. Set the secret with:
+
+     ```bash
+     npx wrangler secret put TURNSTILE_SECRET
+     ```
+
+   - `AI_GATEWAY_ID`: route AI calls through an AI Gateway.
+   - `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`: put the app behind Cloudflare Access for SSO.
+
+Durable Object migrations, Queue consumers, Workflows, cron triggers and rate limits are all declared in `wrangler.jsonc` and are created on deploy.
+
+## Project layout
+
+```
+migrations/            D1 schema
+src/shared/            types, column catalogue, formula engine (shared by Worker + UI)
+src/worker/            Hono app, routes/, lib/ (auth, perms, items, automations, ai, templates),
+                       realtime.ts (Durable Object), background.ts (queue, cron, Workflow)
+src/client/            React 19 SPA: pages/, views/ (8 board views), components/, cells/, lib/
+```
+
+## API
+
+Every UI action goes through the REST API under `/api`. You can call it with a personal token from **Account → API tokens**:
+
+```bash
+curl -H "Authorization: Bearer dw_…" https://<your-app>/api/boards/<boardId>
+```
+
+Outgoing webhooks are signed with HMAC-SHA256 (`X-Daywin-Signature`).

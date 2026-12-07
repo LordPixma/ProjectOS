@@ -1,0 +1,176 @@
+// Personal account: profile, avatar, preferences, password, API tokens.
+import { useEffect, useRef, useState } from "react";
+import { Copy, KeyRound, Trash2, Upload, Sun, Moon, Monitor } from "lucide-react";
+import { useApp } from "../lib/app";
+import { api } from "../lib/api";
+import { toast, toastError } from "../lib/toast";
+import { cn, timeAgo } from "../lib/util";
+import { Avatar, ColorGrid, Spinner, Switch, Tabs, confirmDialog } from "../components/ui";
+
+type Tab = "profile" | "preferences" | "security" | "api";
+
+export default function Account() {
+  const [tab, setTab] = useState<Tab>("profile");
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="max-w-[760px] mx-auto px-8 py-8">
+        <h1 className="text-2xl font-semibold mb-6">My account</h1>
+        <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[{ id: "profile", label: "Profile" }, { id: "preferences", label: "Preferences" }, { id: "security", label: "Password" }, { id: "api", label: "API tokens" }]} />
+        {tab === "profile" && <Profile />}
+        {tab === "preferences" && <Preferences />}
+        {tab === "security" && <Security />}
+        {tab === "api" && <Tokens />}
+      </div>
+    </div>
+  );
+}
+
+function Profile() {
+  const { me, refreshMe, refreshMembers } = useApp();
+  const [name, setName] = useState(me!.name);
+  const [title, setTitle] = useState(me!.title ?? "");
+  const [busy, setBusy] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const save = async (p: object) => {
+    try {
+      await api.patch("/auth/me", p);
+      await refreshMe();
+      refreshMembers();
+      toast("Profile updated", { icon: "✅" });
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  const upload = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true);
+    const fd = new FormData();
+    fd.append("file", f);
+    try {
+      await api.upload("/auth/me/avatar", fd);
+      await refreshMe();
+      refreshMembers();
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center gap-4">
+        <Avatar user={me} size={72} />
+        <div>
+          <button className="btn-outline" onClick={() => file.current?.click()} disabled={busy}>{busy ? <Spinner size={15} /> : <Upload size={15} />} Upload photo</button>
+          <input ref={file} type="file" accept="image/*" hidden onChange={(e) => upload(e.target.files?.[0])} />
+          <div className="text-xs text-fg-3 mt-1">Stored in R2. PNG, JPG or GIF.</div>
+        </div>
+      </div>
+      <label className="block"><span className="label">Full name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="block"><span className="label">Title</span><input className="input" placeholder="e.g. Product designer" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+      <label className="block"><span className="label">Email</span><input className="input" value={me!.email} disabled /></label>
+      <div><span className="label">Avatar colour</span><ColorGrid value={me!.color} onChange={(c) => save({ color: c })} /></div>
+      <button className="btn-primary" onClick={() => save({ name, title })}>Save</button>
+    </div>
+  );
+}
+
+function Preferences() {
+  const { me, refreshMe, config } = useApp();
+  const set = async (settings: object) => {
+    try {
+      await api.patch("/auth/me", { settings });
+      await refreshMe();
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  const theme = me?.settings?.theme ?? "system";
+  return (
+    <div className="space-y-6">
+      <div>
+        <span className="label">Theme</span>
+        <div className="flex gap-2">
+          {([["light", <Sun size={16} />, "Light"], ["dark", <Moon size={16} />, "Dark"], ["system", <Monitor size={16} />, "System"]] as const).map(([id, icon, label]) => (
+            <button key={id} onClick={() => set({ theme: id })} className={cn("card px-4 py-3 flex items-center gap-2 text-sm", theme === id && "border-primary bg-primary-soft")}>{icon}{label}</button>
+          ))}
+        </div>
+      </div>
+      <div className="card p-4 space-y-3">
+        <Switch checked={me?.settings?.emailNotifications !== false} onChange={(v) => set({ emailNotifications: v })} label="Email me about mentions and due dates" />
+        {!config?.emailEnabled && <div className="text-xs text-fg-3">Email delivery isn't configured on this deployment yet (Cloudflare Email Service). In-app notifications still work.</div>}
+      </div>
+    </div>
+  );
+}
+
+function Security() {
+  const { config } = useApp();
+  const [cur, setCur] = useState("");
+  const [next, setNext] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.post("/auth/password", { current: cur, next });
+      toast("Password changed", { icon: "🔐" });
+      setCur("");
+      setNext("");
+    } catch (e) {
+      toastError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-4 max-w-[420px]">
+      {config?.accessEnabled && <div className="text-sm bg-surface-2 rounded-lg p-3">This deployment also supports single sign-on through Cloudflare Access.</div>}
+      <label className="block"><span className="label">Current password</span><input type="password" className="input" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" /></label>
+      <label className="block"><span className="label">New password</span><input type="password" className="input" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" /></label>
+      {next && next.length < 8 && <div className="text-xs text-danger">At least 8 characters.</div>}
+      <button className="btn-primary" disabled={!cur || next.length < 8 || busy} onClick={save}>Change password</button>
+    </div>
+  );
+}
+
+function Tokens() {
+  const [list, setList] = useState<{ id: string; name: string; prefix: string; created_at: number; last_used_at: number | null }[] | null>(null);
+  const [name, setName] = useState("");
+  const [created, setCreated] = useState<string | null>(null);
+  const load = () => api.get<NonNullable<typeof list>>("/auth/tokens").then(setList).catch(toastError);
+  useEffect(() => void load(), []);
+  const create = async () => {
+    try {
+      const r = await api.post<{ token: string }>("/auth/tokens", { name });
+      setCreated(r.token);
+      setName("");
+      load();
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-fg-2">Personal API tokens let scripts and integrations act as you. Send them as <code className="kbd">Authorization: Bearer dw_…</code>.</p>
+      <div className="flex gap-2">
+        <input className="input flex-1" placeholder="Token name, e.g. Zapier" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name && create()} />
+        <button className="btn-primary" disabled={!name} onClick={create}><KeyRound size={15} /> Generate</button>
+      </div>
+      {created && (
+        <div className="bg-warning/15 rounded-lg p-3 text-sm">
+          <div className="font-medium mb-1">Copy your token now. It won't be shown again.</div>
+          <div className="flex items-center gap-2"><code className="break-all flex-1">{created}</code><button className="btn-outline btn-sm" onClick={() => { navigator.clipboard.writeText(created); toast("Copied"); }}><Copy size={13} /> Copy</button></div>
+        </div>
+      )}
+      <div className="card divide-y divide-line-soft">
+        {!list ? <div className="p-4"><Spinner /></div> : list.length === 0 ? <div className="p-4 text-sm text-fg-3">No tokens yet.</div> : list.map((t) => (
+          <div key={t.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+            <KeyRound size={15} className="text-fg-3" />
+            <div className="flex-1"><div className="font-medium">{t.name}</div><div className="text-xs text-fg-3"><code>{t.prefix}…</code> · created {timeAgo(t.created_at)} · {t.last_used_at ? `last used ${timeAgo(t.last_used_at)}` : "never used"}</div></div>
+            <button className="icon-btn" onClick={async () => { if (await confirmDialog(`Revoke “${t.name}”?`, { danger: true, ok: "Revoke" })) { await api.del(`/auth/tokens/${t.id}`).catch(toastError); load(); } }}><Trash2 size={14} /></button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
