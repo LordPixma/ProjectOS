@@ -154,13 +154,25 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-export async function verifyTurnstile(env: Env, token: string | undefined, ip?: string) {
+/**
+ * Server-side Turnstile check. Passes when no secret is configured (local dev).
+ * `action` must match what the widget was rendered with, so a token solved on
+ * one form can't be replayed on another.
+ */
+export async function verifyTurnstile(env: Env, token: string | undefined, ip?: string, action?: string) {
   if (!env.TURNSTILE_SECRET) return true; // not configured
-  if (!token) return false;
+  if (!token || token.length > 2048) return false;
   const body = new FormData();
   body.append("secret", env.TURNSTILE_SECRET);
   body.append("response", token);
   if (ip) body.append("remoteip", ip);
-  const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body });
-  return ((await r.json()) as { success: boolean }).success;
+  try {
+    const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body });
+    const out = (await r.json()) as { success: boolean; action?: string; "error-codes"?: string[] };
+    if (!out.success) console.warn("turnstile rejected", out["error-codes"]);
+    return out.success && (!action || !out.action || out.action === action);
+  } catch (e) {
+    console.error("turnstile siteverify failed", e);
+    return false;
+  }
 }

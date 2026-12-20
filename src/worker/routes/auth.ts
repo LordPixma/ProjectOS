@@ -35,7 +35,7 @@ r.get("/config", (c) =>
 r.post("/signup", async (c) => {
   await limit(c, "signup");
   const body = SignupBody.parse(await c.req.json());
-  if (!(await verifyTurnstile(c.env, body.turnstileToken, c.req.header("CF-Connecting-IP")))) badRequest("Bot check failed");
+  if (!(await verifyTurnstile(c.env, body.turnstileToken, c.req.header("CF-Connecting-IP"), "signup"))) badRequest("Bot check failed");
   const exists = await first(c.env.DB, "SELECT 1 FROM users WHERE email = ?", body.email);
   if (exists) badRequest("An account with that email already exists");
   const user = { id: newId("u_"), email: body.email.toLowerCase(), name: body.name.trim(), color: PALETTE[Math.floor(Math.random() * 12)] };

@@ -437,7 +437,7 @@ export default function PublicFormPage() {
             busy={busy}
             footer={
               <>
-                {def.turnstileSiteKey && <Turnstile key={turnstileKey} siteKey={def.turnstileSiteKey} onToken={onToken} />}
+                {def.turnstileSiteKey && <Turnstile key={turnstileKey} siteKey={def.turnstileSiteKey} onToken={onToken} action="form" />}
                 {submitError && (
                   <div className="rounded-md bg-danger/10 text-danger text-sm px-3 py-2 flex items-center gap-2">
                     <AlertCircle size={15} /> {submitError}

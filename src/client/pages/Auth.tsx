@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api } from "../lib/api";
 import { useApp } from "../lib/app";
@@ -13,22 +13,66 @@ export function Logo({ size = 28 }: { size?: number }) {
   );
 }
 
-/** Cloudflare Turnstile widget (only rendered when a site key is configured). */
-export function Turnstile({ siteKey, onToken }: { siteKey: string; onToken: (t: string) => void }) {
+type TurnstileApi = {
+  render: (el: HTMLElement, o: object) => string;
+  remove: (id: string) => void;
+};
+let turnstileScript: Promise<TurnstileApi> | null = null;
+function loadTurnstile(): Promise<TurnstileApi> {
+  const w = window as unknown as { turnstile?: TurnstileApi };
+  if (w.turnstile) return Promise.resolve(w.turnstile);
+  turnstileScript ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    s.async = true;
+    s.onload = () => (w.turnstile ? resolve(w.turnstile) : reject(new Error("Turnstile failed to load")));
+    s.onerror = () => {
+      turnstileScript = null;
+      reject(new Error("Turnstile failed to load"));
+    };
+    document.head.appendChild(s);
+  });
+  return turnstileScript;
+}
+
+/**
+ * Cloudflare Turnstile widget (only rendered when a site key is configured).
+ * Calls onToken("") when the token expires or the challenge errors, so callers
+ * never submit a stale token. Remount it (change its `key`) after a failed
+ * submit: tokens are single-use.
+ */
+export function Turnstile({ siteKey, onToken, action }: { siteKey: string; onToken: (t: string) => void; action?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [loadError, setLoadError] = useState(false);
   useEffect(() => {
-    const w = window as unknown as { turnstile?: { render: (el: HTMLElement, o: object) => void } };
-    const render = () => ref.current && w.turnstile?.render(ref.current, { sitekey: siteKey, callback: onToken });
-    if (w.turnstile) render();
-    else {
-      const s = document.createElement("script");
-      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
-      s.async = true;
-      s.onload = render;
-      document.head.appendChild(s);
-    }
-  }, [siteKey, onToken]);
-  return <div ref={ref} className="my-2" />;
+    let id: string | undefined;
+    let api: TurnstileApi | undefined;
+    let cancelled = false;
+    loadTurnstile()
+      .then((t) => {
+        if (cancelled || !ref.current) return;
+        api = t;
+        id = t.render(ref.current, {
+          sitekey: siteKey,
+          action,
+          theme: "auto",
+          callback: onToken,
+          "expired-callback": () => onToken(""),
+          "error-callback": () => onToken(""),
+        });
+      })
+      .catch(() => !cancelled && setLoadError(true));
+    return () => {
+      cancelled = true;
+      if (api && id) api.remove(id);
+    };
+  }, [siteKey, onToken, action]);
+  return (
+    <div className="my-2">
+      <div ref={ref} />
+      {loadError && <div className="text-danger text-sm">Couldn't load the verification check. Disable blockers for challenges.cloudflare.com and reload.</div>}
+    </div>
+  );
 }
 
 export function AuthPage({ mode }: { mode: "login" | "signup" }) {
@@ -39,6 +83,9 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [token, setToken] = useState("");
+  const [turnstileKey, setTurnstileKey] = useState(0);
+  const onToken = useCallback((t: string) => setToken(t), []);
+  const needsToken = mode === "signup" && !!config?.turnstileSiteKey;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const next = params.get("next") || "/";
@@ -50,8 +97,12 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
     setError("");
+    if (needsToken && !token) {
+      setError("Please complete the verification check.");
+      return;
+    }
+    setBusy(true);
     try {
       if (mode === "signup") await api.post("/auth/signup", { email, password, name, invite, turnstileToken: token || undefined });
       else await api.post("/auth/login", { email, password });
@@ -59,6 +110,11 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
       nav(next, { replace: true });
     } catch (err) {
       setError((err as Error).message);
+      if (needsToken) {
+        // tokens are single-use: get a fresh challenge
+        setToken("");
+        setTurnstileKey((k) => k + 1);
+      }
     } finally {
       setBusy(false);
     }
@@ -89,7 +145,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
           )}
           <label className="label">Email<input required type="email" className="input mt-1 mb-3" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
           <label className="label">Password<input required type="password" minLength={mode === "signup" ? 8 : 1} className="input mt-1 mb-3" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-          {mode === "signup" && config?.turnstileSiteKey && <Turnstile siteKey={config.turnstileSiteKey} onToken={setToken} />}
+          {needsToken && <Turnstile key={turnstileKey} siteKey={config!.turnstileSiteKey!} onToken={onToken} action="signup" />}
           {error && <div className="text-danger text-sm mb-3">{error}</div>}
           <button className="btn-primary w-full h-10" disabled={busy}>{busy ? <Spinner size={16} className="text-white" /> : mode === "login" ? "Log in" : "Sign up"}</button>
           <p className="text-sm text-fg-2 mt-5 text-center">

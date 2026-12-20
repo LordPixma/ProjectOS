@@ -42,7 +42,7 @@ r.post("/forms/:token", async (c) => {
   if (!success) throw new HTTPException(429, { message: "Too many submissions — please wait a minute" });
   const { form, board, columns, view } = await loadForm(c.env, c.req.param("token"));
   const body = (await c.req.json()) as { name?: string; values?: Record<string, unknown>; turnstileToken?: string };
-  if (!(await verifyTurnstile(c.env, body.turnstileToken, ip))) badRequest("Bot check failed");
+  if (!(await verifyTurnstile(c.env, body.turnstileToken, ip, "form"))) badRequest("Bot check failed");
   const vals: Record<string, unknown> = {};
   for (const f of form.fields) {
     const v = body.values?.[f.columnId];

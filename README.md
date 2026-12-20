@@ -124,11 +124,13 @@ Other scripts: `npm run typecheck`, `npm run build`, `npm run cf-typegen`.
 5. Optional settings in `wrangler.jsonc` → `vars`, or as secrets:
    - `APP_URL`: public URL, used in email links.
    - `EMAIL_FROM`: a sender on a domain onboarded to Cloudflare Email Service. This turns on email notifications.
-   - `TURNSTILE_SITE_KEY` (var) and `TURNSTILE_SECRET`. Set the secret with:
+   - `TURNSTILE_SITE_KEY` (var) and `TURNSTILE_SECRET` (secret) protect signup and public forms. The live deployment uses the "Daywin" Turnstile widget (managed mode, hostname `daywin.samuel-1e5.workers.dev`). Add any new hostname, such as a custom domain, to that widget under Turnstile in the Cloudflare dashboard. To set or rotate the secret:
 
      ```bash
      npx wrangler secret put TURNSTILE_SECRET
      ```
+
+     With no secret set, the server skips the check. In local dev, put Cloudflare's always-pass test keys in `.dev.vars` (`TURNSTILE_SITE_KEY=1x00000000000000000000AA`, `TURNSTILE_SECRET=1x0000000000000000000000000000000AA`), or set `TURNSTILE_SITE_KEY=` to hide the widget, because the real key only works on the listed hostname.
 
    - `AI_GATEWAY_ID`: route AI calls through an AI Gateway.
    - `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`: put the app behind Cloudflare Access for SSO.
