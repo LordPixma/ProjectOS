@@ -7,6 +7,7 @@ import { newId, PALETTE } from "../../shared/columns";
 import { HTTPException } from "hono/http-exception";
 import { track } from "../lib/events";
 import { sendEmail } from "../lib/notify";
+import { connections, revokeAllGrants } from "../oauth";
 
 const r = new Hono<AppEnv>();
 
@@ -100,6 +101,7 @@ r.post("/password", requireAuth, async (c) => {
 async function setPassword(env: AppEnv["Bindings"], userId: string, password: string) {
   // sessions store their start time in ms; one ms later so this request's new session survives
   await run(env.DB, "UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?", await hashPassword(password), now() - 1, userId);
+  await revokeAllGrants(env, userId); // disconnect apps too: whoever knew the old password may have added one
 }
 
 // ---- Forgot / reset password ----
@@ -141,6 +143,9 @@ r.post("/reset", async (c) => {
   track(c.env, "password_reset");
   return c.json({ user: u });
 });
+
+// ---- Connected apps (Claude and other MCP clients) ----
+r.route("/connections", connections);
 
 // ---- Avatars (R2) ----
 r.post("/me/avatar", requireAuth, async (c) => {

@@ -140,7 +140,7 @@ export function Modal({ open, onClose, title, children, width = 520, footer }: {
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-40 bg-black/40 flex items-start justify-center pt-[10vh] px-4" onMouseDown={onClose}>
-      <div className="card animate-pop w-full max-h-[80vh] flex flex-col shadow-pop" style={{ maxWidth: width }} onMouseDown={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" className="card animate-pop w-full max-h-[80vh] flex flex-col shadow-pop" style={{ maxWidth: width }} onMouseDown={(e) => e.stopPropagation()}>
         {title !== undefined && (
           <div className="flex items-center justify-between px-5 pt-4 pb-2">
             <h2 className="text-lg font-semibold">{title}</h2>
@@ -313,7 +313,7 @@ export function Tabs<T extends string>({ value, onChange, tabs, className }: { v
   return (
     <div className={cn("flex items-center gap-1 border-b border-line-soft", className)}>
       {tabs.map((t) => (
-        <button key={t.id} onClick={() => onChange(t.id)} className={cn("px-3 py-2 text-sm -mb-px border-b-2 transition-colors", value === t.id ? "border-primary text-fg font-medium" : "border-transparent text-fg-2 hover:text-fg")}>
+        <button key={t.id} onClick={() => onChange(t.id)} className={cn("px-3 py-2 text-sm whitespace-nowrap -mb-px border-b-2 transition-colors", value === t.id ? "border-primary text-fg font-medium" : "border-transparent text-fg-2 hover:text-fg")}>
           {t.label}
           {t.count ? <span className="ml-1.5 text-xs text-fg-3">{t.count}</span> : null}
         </button>

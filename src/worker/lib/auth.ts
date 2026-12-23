@@ -141,8 +141,17 @@ export async function ensurePersonalWorkspace(env: Env, user: AuthUser) {
   return wsId;
 }
 
-/** Resolve the caller from (1) Cloudflare Access JWT, (2) Bearer API token, (3) session cookie. */
+/**
+ * Requests the Worker makes to its own API for a user it has already authenticated (the MCP tools).
+ * Keyed by the Request object itself, so nothing sent over the network can claim to be one.
+ */
+const internalUsers = new WeakMap<Request, AuthUser>();
+export const actAs = (req: Request, user: AuthUser) => internalUsers.set(req, user);
+
+/** Resolve the caller from (1) an internal request, (2) Cloudflare Access JWT, (3) Bearer API token, (4) session cookie. */
 export async function resolveUser(c: Context<AppEnv>): Promise<AuthUser | null> {
+  const internal = internalUsers.get(c.req.raw);
+  if (internal) return internal;
   const accessJwt = c.req.header("Cf-Access-Jwt-Assertion");
   if (accessJwt) {
     const u = await accessUser(c.env, accessJwt).catch(() => null);

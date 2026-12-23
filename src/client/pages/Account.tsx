@@ -1,24 +1,28 @@
 // Personal account: profile, avatar, preferences, password, API tokens.
 import { useEffect, useRef, useState } from "react";
-import { Copy, KeyRound, Trash2, Upload, Sun, Moon, Monitor } from "lucide-react";
+import { Copy, KeyRound, Plug, Trash2, Upload, Sun, Moon, Monitor } from "lucide-react";
+import { useSearchParams } from "react-router";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
 import { toast, toastError } from "../lib/toast";
 import { cn, timeAgo } from "../lib/util";
 import { Avatar, ColorGrid, Spinner, Switch, Tabs, confirmDialog } from "../components/ui";
 
-type Tab = "profile" | "preferences" | "security" | "api";
+type Tab = "profile" | "preferences" | "security" | "claude" | "api";
 
 export default function Account() {
-  const [tab, setTab] = useState<Tab>("profile");
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get("tab") as Tab) || "profile";
+  const setTab = (t: Tab) => setParams({ tab: t }, { replace: true });
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-[760px] mx-auto px-8 py-8">
+      <div className="max-w-[760px] mx-auto px-4 sm:px-8 py-8">
         <h1 className="text-2xl font-semibold mb-6">My account</h1>
-        <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[{ id: "profile", label: "Profile" }, { id: "preferences", label: "Preferences" }, { id: "security", label: "Password" }, { id: "api", label: "API tokens" }]} />
+        <Tabs className="mb-6 overflow-x-auto" value={tab} onChange={setTab} tabs={[{ id: "profile", label: "Profile" }, { id: "preferences", label: "Preferences" }, { id: "security", label: "Password" }, { id: "claude", label: "Connect to Claude" }, { id: "api", label: "API tokens" }]} />
         {tab === "profile" && <Profile />}
         {tab === "preferences" && <Preferences />}
         {tab === "security" && <Security />}
+        {tab === "claude" && <Connections />}
         {tab === "api" && <Tokens />}
       </div>
     </div>
@@ -129,6 +133,52 @@ function Security() {
       <label className="block"><span className="label">New password</span><input type="password" className="input" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" /></label>
       {next && next.length < 8 && <div className="text-xs text-danger">At least 8 characters.</div>}
       <button className="btn-primary" disabled={!cur || next.length < 8 || busy} onClick={save}>Change password</button>
+    </div>
+  );
+}
+
+interface ConnectedApp { id: string; name: string; host: string; canEdit: boolean; connected_at: number }
+
+function Connections() {
+  const [data, setData] = useState<{ url: string; apps: ConnectedApp[] } | null>(null);
+  const load = () => api.get<NonNullable<typeof data>>("/auth/connections").then(setData).catch(toastError);
+  useEffect(() => void load(), []);
+  if (!data) return <Spinner />;
+  const disconnect = async (a: ConnectedApp) => {
+    if (!(await confirmDialog(`Disconnect “${a.name}”? It loses access to your Daywin account.`, { danger: true, ok: "Disconnect" }))) return;
+    await api.del(`/auth/connections/${a.id}`).catch(toastError);
+    load();
+  };
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-fg-2">Add Daywin to Claude as a custom connector, then ask Claude to look things up, create items or update your boards. It can only see and do what you can.</p>
+      <div className="card p-4 sm:p-5 space-y-4">
+        <div>
+          <span className="label">Connector address</span>
+          <div className="flex gap-2">
+            <input readOnly className="input flex-1 min-w-0" value={data.url} onFocus={(e) => e.target.select()} aria-label="Connector address" />
+            <button className="btn-primary h-9" onClick={() => { navigator.clipboard.writeText(data.url); toast("Copied"); }}><Copy size={14} /> Copy</button>
+          </div>
+        </div>
+        <ol className="list-decimal pl-5 text-sm text-fg-2 space-y-1.5">
+          <li>In Claude, open <span className="text-fg">Settings → Connectors</span> and choose <span className="text-fg">Add custom connector</span>.</li>
+          <li>Name it Daywin, paste the address above and add it.</li>
+          <li>Choose <span className="text-fg">Connect</span>, then pick read and edit, or read only.</li>
+        </ol>
+      </div>
+      <div>
+        <h3 className="panel-title mb-2">Connected apps</h3>
+        <div className="card divide-y divide-line-soft">
+          {!data.apps.length ? <div className="p-4 text-sm text-fg-3">Nothing connected yet.</div> : data.apps.map((a) => (
+            <div key={a.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+              <Plug size={15} className="text-fg-3 shrink-0" />
+              <div className="flex-1 min-w-0"><div className="font-medium truncate">{a.name}</div><div className="text-xs text-fg-3 truncate">{a.host} · {a.canEdit ? "read and edit" : "read only"} · connected {timeAgo(a.connected_at)}</div></div>
+              <button className="btn-outline btn-sm" onClick={() => disconnect(a)}>Disconnect</button>
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="text-xs text-fg-3">Changing or resetting your password disconnects every app.</p>
     </div>
   );
 }

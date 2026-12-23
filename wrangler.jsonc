@@ -8,7 +8,7 @@
   // React SPA served from Workers Static Assets; /api and /ws hit the Worker first.
   "assets": {
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/ws/*"],
+    "run_worker_first": ["/api/*", "/ws/*", "/mcp", "/oauth/*", "/.well-known/*"],
     "binding": "ASSETS"
   },
 
@@ -37,7 +37,11 @@
   ],
 
   // Sessions, caches, rate-limit-free fast lookups
-  "kv_namespaces": [{ "binding": "KV", "id": "3d9d73fe03d04bb2b301e70e137f5eb6" }],
+  "kv_namespaces": [
+    { "binding": "KV", "id": "3d9d73fe03d04bb2b301e70e137f5eb6" },
+    // Same namespace under the name the OAuth library expects (keys: client:, grant:, token:)
+    { "binding": "OAUTH_KV", "id": "3d9d73fe03d04bb2b301e70e137f5eb6" }
+  ],
 
   // File attachments, avatars, exports
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "daywin-files" }],

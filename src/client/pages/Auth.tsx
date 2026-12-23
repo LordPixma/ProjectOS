@@ -127,10 +127,12 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
   const [busy, setBusy] = useState(false);
   const next = params.get("next") || "/";
   const invite = params.get("invite") ?? undefined;
+  // the connector sign-in page is served by the Worker, not by a route in this app
+  const goNext = useCallback(() => (next.startsWith("/oauth/") ? window.location.replace(next) : nav(next, { replace: true })), [next, nav]);
 
   useEffect(() => {
-    if (me) nav(next, { replace: true });
-  }, [me, nav, next]);
+    if (me) goNext();
+  }, [me, goNext]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,7 +146,7 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
       if (mode === "signup") await api.post("/auth/signup", { email, password, name, invite, turnstileToken: token || undefined });
       else await api.post("/auth/login", { email, password });
       await refreshMe();
-      nav(next, { replace: true });
+      goNext();
     } catch (err) {
       setError((err as Error).message);
       if (needsToken) {

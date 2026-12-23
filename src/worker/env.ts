@@ -1,3 +1,4 @@
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { RealtimeRoom } from "./realtime";
 
 export interface Env {
@@ -15,6 +16,8 @@ export interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
   KV: KVNamespace;
+  OAUTH_KV: KVNamespace;
+  OAUTH_PROVIDER: OAuthHelpers; // added to env by the OAuth layer, not a binding
   FILES: R2Bucket;
   ROOMS: DurableObjectNamespace<RealtimeRoom>;
   EVENTS: Queue<import("../shared/types").DomainEvent>;

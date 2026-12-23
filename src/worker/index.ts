@@ -2,7 +2,10 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { ZodError } from "zod";
 import type { AppEnv, Env } from "./env";
-import { requireAuth, resolveUser } from "./lib/auth";
+import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
+import { actAs, requireAuth, resolveUser } from "./lib/auth";
+import { appOrigin, oauthPages, SCOPE_READ, SCOPE_WRITE, type McpProps } from "./oauth";
+import { handleMcp } from "./mcp";
 import { requireBoard, requireWorkspace } from "./lib/perms";
 import { first } from "./lib/db";
 import authRoutes from "./routes/auth";
@@ -60,6 +63,9 @@ app.route("/api", miscRoutes);
 
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
 
+// ---- Connector sign-in page (tokens and registration are handled by the OAuth layer below) ----
+app.route("/oauth", oauthPages);
+
 // ---- Realtime websockets → Durable Objects ---------------------------------
 app.get("/ws/:kind/:id?", async (c) => {
   if (c.req.header("Upgrade") !== "websocket") return c.text("Expected websocket", 426);
@@ -87,8 +93,38 @@ app.get("/ws/:kind/:id?", async (c) => {
   return stub.fetch(new Request(c.req.url, { headers }));
 });
 
+// ---- MCP connector -----------------------------------------------------------
+// The OAuth layer sits in front of the app: it serves discovery, client registration and tokens,
+// lets only valid tokens reach /mcp, and passes everything else to the app unchanged.
+let provider: OAuthProvider<Env> | undefined;
+const oauthProvider = (env: Env) =>
+  (provider ??= new OAuthProvider<Env>({
+    apiRoute: "/mcp",
+    apiHandler: {
+      fetch: (req, env, ctx) =>
+        handleMcp(req, env, (ctx as unknown as { props: McpProps }).props, async (inner, user) => {
+          actAs(inner, user);
+          return app.fetch(inner, env, ctx);
+        }),
+    },
+    defaultHandler: { fetch: (req, env, ctx) => app.fetch(req, env, ctx) },
+    authorizeEndpoint: "/oauth/authorize",
+    tokenEndpoint: "/oauth/token",
+    clientRegistrationEndpoint: "/oauth/register",
+    scopesSupported: [SCOPE_READ, SCOPE_WRITE],
+    refreshTokenIdleTTL: 90 * 86400, // stays connected while it's used at least every 90 days
+    resourceMetadata: { resource: `${appOrigin(env)}/mcp`, authorization_servers: [appOrigin(env)], scopes_supported: [SCOPE_READ, SCOPE_WRITE], resource_name: "Daywin" },
+  }));
+
 export default {
-  fetch: app.fetch,
+  fetch: async (req: Request, env: Env, ctx: ExecutionContext) => {
+    // registration is open to anyone by design, so cap how fast one address can fill storage
+    if (req.method === "POST" && new URL(req.url).pathname === "/oauth/register") {
+      const { success } = await env.AUTH_LIMITER.limit({ key: `oauth-register:${req.headers.get("CF-Connecting-IP") ?? "local"}` }).catch(() => ({ success: true }));
+      if (!success) return Response.json({ error: "temporarily_unavailable", error_description: "Too many registrations, try again in a minute" }, { status: 429 });
+    }
+    return oauthProvider(env).fetch(req, env, ctx);
+  },
   queue: (batch: MessageBatch<DomainEvent>, env: Env, ctx: ExecutionContext) => handleQueue(batch, env, ctx),
   scheduled: (controller: ScheduledController, env: Env, ctx: ExecutionContext) => handleScheduled(controller, env, ctx),
 } satisfies ExportedHandler<Env, DomainEvent>;

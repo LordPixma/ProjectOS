@@ -147,6 +147,15 @@ src/worker/            Hono app, routes/, lib/ (auth, perms, items, automations,
 src/client/            React 19 SPA: pages/, views/ (8 board views), components/, cells/, lib/
 ```
 
+## Claude connector (MCP)
+
+The Worker is also a remote MCP server at `/mcp`, so Daywin can be added to Claude (or any MCP client) as a custom connector:
+
+1. In Claude, open **Settings → Connectors → Add custom connector** and enter `https://<your domain>/mcp`.
+2. Choose **Connect**, sign in to Daywin and pick **Read and edit** or **Read only**.
+
+Sign-in is OAuth 2.1 with PKCE and client registration (`@cloudflare/workers-oauth-provider`, tokens hashed in KV). There are 8 read tools and 9 write tools in `src/worker/mcp.ts`. Each one calls the app's own API as the connected user, so permissions, automations and realtime apply as usual. Connected apps are listed under **Account → Connect to Claude**, where they can be disconnected; a password change disconnects them all. `APP_URL` must match the address people use, because tokens are bound to it (for local testing set `APP_URL=http://localhost:5173` in `.dev.vars`).
+
 ## API
 
 Every UI action goes through the REST API under `/api`. You can call it with a personal token from **Account → API tokens**:
