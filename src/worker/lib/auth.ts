@@ -171,7 +171,7 @@ export async function resolveUser(c: Context<AppEnv>): Promise<AuthUser | null> 
 
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = await resolveUser(c);
-  if (!user) throw new HTTPException(401, { message: "Not signed in" });
+  if (!user) throw new HTTPException(401, { message: c.req.header("Authorization") ? "This API token is wrong, expired or revoked" : "Not signed in" });
   if (c.get("access") === "read" && c.req.method !== "GET" && c.req.method !== "HEAD") throw new HTTPException(403, { message: "This API token is read-only" });
   c.set("user", user);
   await next();
