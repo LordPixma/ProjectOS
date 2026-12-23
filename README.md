@@ -123,7 +123,7 @@ Other scripts: `npm run typecheck`, `npm run build`, `npm run cf-typegen`.
 
 5. Optional settings in `wrangler.jsonc` → `vars`, or as secrets:
    - `APP_URL`: public URL, used in email links.
-   - `EMAIL_FROM`: a sender on a domain onboarded to Cloudflare Email Service. This turns on email notifications.
+   - `EMAIL_FROM`: a sender on a domain onboarded to Cloudflare Email Sending. This turns on email notifications. The live deployment sends from `notifications@odekunle.com` (odekunle.com is onboarded). Emails go out for @mentions, assignments, "due today" reminders, workspace invites to new addresses, and the automation "send email" action. Each recipient gets a separate message, users can turn emails off in Account settings, and invite emails are capped at 25 per user per day. Delivery shows up under Email Service > Email Sending > Activity in the Cloudflare dashboard. In local dev the binding is simulated: messages are logged and saved under `.wrangler/tmp/email`.
    - `TURNSTILE_SITE_KEY` (var) and `TURNSTILE_SECRET` (secret) protect signup and public forms. The live deployment uses the "Daywin" Turnstile widget (managed mode, hostname `projects.odekunle.com`). Add any new hostname to that widget under Turnstile in the Cloudflare dashboard. To set or rotate the secret:
 
      ```bash

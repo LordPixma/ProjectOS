@@ -77,6 +77,8 @@ r.get("/:id/members", async (c) => {
   return c.json({ members, teams: teams.map((t) => ({ ...t, member_ids: tm.filter((x) => x.team_id === t.id).map((x) => x.user_id) })), invites });
 });
 
+const INVITE_EMAILS_PER_DAY = 25;
+
 r.post("/:id/invites", async (c) => {
   const id = c.req.param("id");
   const uid = c.get("user").id;
@@ -97,7 +99,13 @@ r.post("/:id/invites", async (c) => {
       await notify(c.env, { userIds: [existing.id], actorId: uid, type: "invite", workspaceId: id, text: `${c.get("user").name} added you to the workspace “${ws?.name}”` });
       return c.json({ added: true, link });
     }
-    emailed = await sendEmail(c.env, body.email, `${c.get("user").name} invited you to ${c.env.APP_NAME}`, `${c.get("user").name} invited you to collaborate in ${c.env.APP_NAME}.`, `/invite/${token}`);
+    // Signup is open, so cap invite emails per user to keep the sending domain's reputation safe.
+    const day = new Date().toISOString().slice(0, 10);
+    const capKey = `invite-mail:${uid}:${day}`;
+    const sent = Number((await c.env.KV.get(capKey)) ?? 0);
+    if (sent >= INVITE_EMAILS_PER_DAY) return c.json({ token, link, emailed: false, emailLimited: true });
+    await c.env.KV.put(capKey, String(sent + 1), { expirationTtl: 2 * 86400 });
+    emailed = await sendEmail(c.env, body.email, `${c.get("user").name} invited you to ${c.env.APP_NAME}`, `${c.get("user").name} invited you to collaborate in ${c.env.APP_NAME}.`, `/invite/${token}`, { settingsFooter: false });
   }
   return c.json({ token, link, emailed });
 });

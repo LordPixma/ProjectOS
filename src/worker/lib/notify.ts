@@ -47,21 +47,38 @@ export async function notify(env: Env, n: NotifyInput) {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export async function sendEmail(env: Env, to: string | string[], subject: string, text: string, linkPath?: string) {
+/**
+ * Send a notification email through Cloudflare Email Service. Each recipient
+ * gets their own message, so addresses are never shown to other recipients.
+ * Returns true if at least one message was accepted. Pass settingsFooter: false
+ * for mail to people without an account (invites).
+ */
+export async function sendEmail(env: Env, to: string | string[], subject: string, text: string, linkPath?: string, opts: { settingsFooter?: boolean } = {}) {
   if (!env.EMAIL_FROM || !env.EMAIL) return false;
-  const url = linkPath && env.APP_URL ? env.APP_URL.replace(/\/$/, "") + linkPath : undefined;
+  const recipients = [...new Set((Array.isArray(to) ? to : [to]).map((a) => a.trim().toLowerCase()).filter(Boolean))];
+  if (!recipients.length) return false;
+  const base = env.APP_URL?.replace(/\/$/, "");
+  const url = linkPath && base ? base + linkPath : undefined;
+  const prefs = base && opts.settingsFooter !== false ? `${base}/account` : undefined;
+  const subj = subject.replace(/\s+/g, " ").trim().slice(0, 150);
+  const footer = prefs ? `You're getting this because of your ${env.APP_NAME} notification settings. Turn off emails: ${prefs}` : "";
   const html = `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:auto;padding:24px">
     <div style="font-weight:700;font-size:18px;color:#6161ff;margin-bottom:16px">${esc(env.APP_NAME)}</div>
     <div style="font-size:15px;line-height:1.5;color:#323338;white-space:pre-wrap">${esc(text)}</div>
     ${url ? `<p style="margin-top:24px"><a href="${esc(url)}" style="background:#0073ea;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Open in ${esc(env.APP_NAME)}</a></p>` : ""}
+    ${prefs ? `<p style="margin-top:32px;font-size:12px;color:#676879">You're getting this because of your ${esc(env.APP_NAME)} notification settings. <a href="${esc(prefs)}" style="color:#676879">Turn off emails</a>.</p>` : ""}
   </div>`;
-  try {
-    await env.EMAIL.send({ from: { name: env.APP_NAME, email: env.EMAIL_FROM }, to, subject, text: url ? `${text}\n\n${url}` : text, html });
-    return true;
-  } catch (e) {
-    console.warn("email send failed", e);
-    return false;
+  const plain = [text, url, footer].filter(Boolean).join("\n\n");
+  const results = await Promise.allSettled(
+    recipients.map((rcpt) => env.EMAIL.send({ from: { name: env.APP_NAME, email: env.EMAIL_FROM }, to: rcpt, subject: subj, text: plain, html })),
+  );
+  for (const r of results) {
+    if (r.status === "rejected") {
+      const e = r.reason as { code?: string; message?: string };
+      console.warn("email send failed", e?.code ?? "", e?.message ?? String(e));
+    }
   }
+  return results.some((r) => r.status === "fulfilled");
 }
 
 async function emailUsers(env: Env, userIds: string[], subject: string, text: string, linkPath?: string) {

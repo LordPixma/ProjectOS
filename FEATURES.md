@@ -73,7 +73,7 @@ Supported types: text, long text, status (custom labels with a "done" flag; also
 | Live collaboration: every change streams to all viewers (Durable Objects), presence avatars, "who is viewing this item" | both | ✅ |
 | Activity log per item and per board (filter by person) | monday Activity Log | ✅ |
 | Inbox: mentions, assignments, replies, reactions, due reminders, automation messages; read/unread; real-time toasts | monday Inbox / ClickUp Inbox | ✅ |
-| Email notifications (Cloudflare Email Service) | both | 🟡 (requires a configured sender domain) |
+| Email notifications (Cloudflare Email Service): mentions, assignments, due today, invites, automation emails | both | ✅ |
 | Docs: markdown editor, split preview, autosave, presence, typing indicator, AI writing tools | monday WorkDocs, ClickUp Docs | 🟡 (last-write-wins with a conflict banner, not CRDT co-editing) |
 | Real-time chat channels | ClickUp Chat | ⏭️ |
 
