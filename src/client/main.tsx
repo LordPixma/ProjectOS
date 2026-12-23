@@ -1,6 +1,7 @@
 import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import "@fontsource-variable/inter";
 import "./index.css";
 import { AppProvider, useApp } from "./lib/app";
 import { Toaster } from "./lib/toast";

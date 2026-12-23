@@ -82,29 +82,29 @@ export default function BoardPage() {
     <BoardCtx.Provider value={board}>
       <div className="flex-1 min-h-0 flex flex-col bg-surface">
         {/* Header */}
-        <div className="px-6 pt-4 pb-0 border-b border-line-soft">
-          <div className="flex items-center gap-2">
+        <div className="px-4 sm:px-6 pt-4 pb-0 border-b border-line-soft">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <Dropdown trigger={({ toggle, ref }) => <button ref={ref} disabled={ro} onClick={toggle} className="text-2xl w-9 h-9 rounded-md hover:bg-hover">{b.icon ?? "📋"}</button>}>
               {(close) => <div className="menu"><EmojiGrid onPick={(e) => { board.actions.updateBoard({ icon: e }); close(); refreshTree(); }} /></div>}
             </Dropdown>
-            <InlineEdit value={b.name} disabled={ro} className="text-2xl font-bold" inputClassName="text-2xl font-bold" onSave={(n) => { board.actions.updateBoard({ name: n }); refreshTree(); }} />
+            <InlineEdit value={b.name} disabled={ro} className="text-xl sm:text-2xl font-semibold tracking-tight truncate min-w-0" inputClassName="text-xl sm:text-2xl font-semibold" onSave={(n) => { board.actions.updateBoard({ name: n }); refreshTree(); }} />
             {b.kind === "private" && <Lock size={14} className="text-fg-3" />}
             {b.kind === "shareable" && <Share2 size={14} className="text-fg-3" />}
             <button className={cn("icon-btn", isFavorite("board", b.id) && "text-[#ffcb00]")} onClick={() => toggleFavorite("board", b.id)} title="Favorite">
               <Star size={16} className={isFavorite("board", b.id) ? "fill-current" : ""} />
             </button>
             <BoardInfo />
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex items-center gap-1 sm:gap-2 shrink-0">
               {others.length > 0 && (
                 <div className="flex items-center gap-1.5 mr-1" title={others.map((o) => o.name).join(", ") + " viewing now"}>
                   <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
                   <AvatarStack users={others.map((o) => ({ id: o.userId, name: o.name, color: o.color }))} size={26} max={4} />
                 </div>
               )}
-              <button className="btn-ghost" onClick={() => setPanel("ai")}><Sparkles size={15} className="text-brand" /> AI</button>
-              <button className="btn-ghost" onClick={() => setPanel("activity")}><Activity size={15} /> Activity</button>
-              {!ro && <button className="btn-ghost" onClick={() => setPanel("automations")}><Workflow size={15} /> Automate</button>}
-              <button className="btn-outline" onClick={() => setPanel("settings")}><Users size={15} /> Invite / {board.bundle.members.length}</button>
+              <button className="btn-ghost max-md:!px-2" onClick={() => setPanel("ai")} title="AI"><Sparkles size={15} className="text-brand" /> <span className="hidden md:inline">AI</span></button>
+              <button className="btn-ghost max-md:!px-2" onClick={() => setPanel("activity")} title="Activity"><Activity size={15} /> <span className="hidden md:inline">Activity</span></button>
+              {!ro && <button className="btn-ghost max-md:!px-2" onClick={() => setPanel("automations")} title="Automate"><Workflow size={15} /> <span className="hidden md:inline">Automate</span></button>}
+              <button className="btn-outline max-md:!px-2" onClick={() => setPanel("settings")} title="Invite"><Users size={15} /> <span className="hidden md:inline">Invite /</span> {board.bundle.members.length}</button>
               <Dropdown placement="bottom-end" trigger={({ toggle, ref }) => <button ref={ref} onClick={toggle} className="icon-btn"><MoreHorizontal size={18} /></button>}>
                 {(close) => (
                   <div className="menu">
@@ -152,7 +152,7 @@ export default function BoardPage() {
 
         {/* Toolbar */}
         {view.type !== "form" && (
-          <div className="px-6 py-2.5 flex items-center gap-1.5 flex-wrap">
+          <div className="px-4 sm:px-6 py-2.5 flex items-center gap-1.5 flex-wrap">
             {!ro && (
               <div className="flex">
                 <button className="btn-primary rounded-r-none" onClick={async () => { const it = await board.actions.addItem({ groupId: board.derived!.groups[0]?.id, name: `New ${b.item_noun}`, top: true }); openItem(it.id); }}>

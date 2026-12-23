@@ -11,7 +11,7 @@ import { ColorGrid, Dropdown, Icon, InlineEdit, MenuDivider, MenuItem, Popover, 
 import { ColumnMenu, AddColumnMenu } from "../components/board/ColumnMenu";
 import { COLUMN_TYPE_MAP, numericValue, statusLabel, optionLabels } from "../../shared/columns";
 import { computedValue } from "../../shared/derived";
-import { cn, fmtDate } from "../lib/util";
+import { cn, fmtDate, fmtRange } from "../lib/util";
 import { api } from "../lib/api";
 import { toast, toastError } from "../lib/toast";
 
@@ -407,7 +407,7 @@ function Summary({ column, items, env }: { column: Column; items: Item[]; env: C
     case "timeline": {
       const ds = items.flatMap((i) => { const v = i.vals[column.id] as { date?: string; from?: string; to?: string } | null; return column.type === "date" ? (v?.date ? [v.date] : []) : v?.from ? [v.from, v.to ?? v.from] : []; }).sort();
       if (!ds.length) return null;
-      return <span className="chip bg-surface-3 text-[11px]">{fmtDate(ds[0])} – {fmtDate(ds[ds.length - 1])}</span>;
+      return <span className="chip bg-surface-3 text-[11px]">{fmtRange(ds[0], ds[ds.length - 1])}</span>;
     }
     case "checkbox": {
       const n = items.filter((i) => (i.vals[column.id] as { checked?: boolean } | null)?.checked).length;

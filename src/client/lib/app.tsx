@@ -29,6 +29,8 @@ interface AppCtx {
   members: Member[];
   teams: Team[];
   unread: number;
+  /** personal realtime channel is connected (drives the "Live sync" indicator) */
+  live: boolean;
   setUnread: (n: number) => void;
   refreshMe: () => Promise<void>;
   refreshWorkspaces: () => Promise<void>;
@@ -105,14 +107,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Theme
   useEffect(() => {
-    const pref = me?.settings?.theme ?? (JSON.parse(localStorage.getItem("dw:theme") ?? '"system"') as string);
+    const pref = me?.settings?.theme ?? (JSON.parse(localStorage.getItem("dw:theme") ?? '"dark"') as string);
     const apply = () => document.documentElement.classList.toggle("dark", pref === "dark" || (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches));
     apply();
     localStorage.setItem("dw:theme", JSON.stringify(pref));
   }, [me?.settings?.theme]);
 
   // Personal realtime channel (notifications)
-  useRoom(me ? "user" : null, (e) => {
+  const { connected: live } = useRoom(me ? "user" : null, (e) => {
     if (e.t === "notification") {
       const n = (e as unknown as { notification: Notification }).notification;
       setUnread((u) => u + 1);
@@ -135,6 +137,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     members,
     teams,
     unread,
+    live,
     setUnread,
     refreshMe,
     refreshWorkspaces,

@@ -16,6 +16,20 @@ export function fmtDate(iso: string | undefined | null, opts: Intl.DateTimeForma
   return d.toLocaleDateString(undefined, { ...opts, year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 }
 
+/** Compact range: "Jan 8 – 15", "Jan 28 – Feb 3", "Dec 28 – Jan 9 ’27"; a year only when it isn't this year. */
+export function fmtRange(from: string, to: string) {
+  if (!to || from === to) return fmtDate(from);
+  const a = new Date(from + "T00:00:00"), b = new Date(to + "T00:00:00");
+  const now = new Date().getFullYear();
+  const m = (d: Date) => d.toLocaleDateString(undefined, { month: "short" });
+  const yr = (d: Date) => (d.getFullYear() === now ? "" : ` ’${String(d.getFullYear()).slice(2)}`);
+  if (a.getFullYear() === b.getFullYear()) {
+    const head = `${m(a)} ${a.getDate()}`;
+    return `${head} – ${a.getMonth() === b.getMonth() ? "" : m(b) + " "}${b.getDate()}${yr(b)}`;
+  }
+  return `${m(a)} ${a.getDate()}${yr(a)} – ${m(b)} ${b.getDate()}${yr(b)}`;
+}
+
 export const todayISO = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

@@ -6,9 +6,9 @@ import { Spinner } from "../components/ui";
 
 export function Logo({ size = 28 }: { size?: number }) {
   return (
-    <span className="inline-flex items-center gap-2 font-bold text-lg">
-      <img src="/favicon.svg" width={size} height={size} alt="" />
-      <span>Daywin</span>
+    <span className="inline-flex items-center gap-2.5 font-semibold text-lg tracking-tight">
+      <img src="/favicon.svg" width={size} height={size} alt="" className="drop-shadow-[0_0_10px_rgba(34,211,238,0.45)]" />
+      <span>Daywin <span className="grad-text">// OS</span></span>
     </span>
   );
 }
@@ -55,7 +55,7 @@ export function Turnstile({ siteKey, onToken, action }: { siteKey: string; onTok
         id = t.render(ref.current, {
           sitekey: siteKey,
           action,
-          theme: "auto",
+          theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
           callback: onToken,
           "expired-callback": () => onToken(""),
           "error-callback": () => onToken(""),
@@ -122,18 +122,33 @@ export function AuthPage({ mode }: { mode: "login" | "signup" }) {
 
   return (
     <div className="min-h-full flex">
-      <div className="hidden lg:flex flex-1 bg-gradient-to-br from-[#6161ff] via-[#5034ff] to-[#00c875] text-white p-12 flex-col justify-between">
-        <Logo />
-        <div>
-          <h1 className="text-4xl font-bold leading-tight max-w-md">Plan, track and ship work — together, in real time.</h1>
-          <p className="mt-4 text-white/80 max-w-md">Boards, automations, dashboards, docs and AI — running entirely on Cloudflare's global network.</p>
-          <div className="mt-8 grid grid-cols-3 gap-3 max-w-md">
-            {[["#00c875", "Done"], ["#fdab3d", "Working on it"], ["#df2f4a", "Stuck"]].map(([c, l]) => (
-              <div key={l} className="rounded-md h-9 flex items-center justify-center text-sm font-medium" style={{ background: c }}>{l}</div>
+      <div className="hidden lg:flex flex-1 relative overflow-hidden border-r border-line-soft p-12 flex-col justify-between bg-surface/40">
+        <div className="absolute -top-40 -left-32 w-[520px] h-[520px] rounded-full blur-3xl opacity-40" style={{ background: "radial-gradient(circle, #22d3ee 0%, transparent 65%)" }} />
+        <div className="absolute -bottom-48 right-[-120px] w-[560px] h-[560px] rounded-full blur-3xl opacity-35" style={{ background: "radial-gradient(circle, #a855f7 0%, transparent 65%)" }} />
+        <div className="relative"><Logo /></div>
+        <div className="relative">
+          <span className="pill" style={{ ["--pill" as string]: "var(--accent)" }}><span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" /> Live on Cloudflare's edge</span>
+          <h1 className="text-[40px] font-semibold tracking-tight leading-[1.1] max-w-lg mt-5">Plan, track and ship work, <span className="grad-text">together in real time.</span></h1>
+          <p className="mt-4 text-fg-2 max-w-md">Boards, automations, dashboards, docs and an AI copilot, all in one workspace.</p>
+          <div className="mt-8 grid grid-cols-3 gap-3 max-w-lg">
+            {[["Portfolio health", "96%", "var(--success)"], ["Done this week", "+24", "var(--accent)"], ["At risk", "2", "var(--warning)"]].map(([l, v, c]) => (
+              <div key={l} className="card p-4">
+                <div className="text-[11px] text-fg-3">{l}</div>
+                <div className="text-2xl font-semibold mt-1" style={{ color: c }}>{v}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 card p-4 max-w-lg grid gap-2.5">
+            {[["Website relaunch", 72], ["Mobile app v2", 45], ["Q1 launch", 28]].map(([n, v]) => (
+              <div key={n} className="flex items-center gap-3 text-[13px]">
+                <span className="w-32 truncate text-fg-2">{n}</span>
+                <div className="progress flex-1"><span style={{ width: `${v}%` }} /></div>
+                <span className="w-9 text-right text-fg-3 text-xs">{v}%</span>
+              </div>
             ))}
           </div>
         </div>
-        <div className="text-white/60 text-sm">Workers · D1 · Durable Objects · R2 · Queues · Workflows · Workers AI · Vectorize</div>
+        <div className="relative text-fg-3 text-xs tracking-wide">Workers · D1 · Durable Objects · R2 · Queues · Workflows · Workers AI · Vectorize</div>
       </div>
       <div className="flex-1 flex items-center justify-center p-6">
         <form onSubmit={submit} className="w-full max-w-sm">

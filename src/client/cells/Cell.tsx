@@ -5,7 +5,7 @@ import type { Column, Item, Member, StatusLabel } from "../../shared/types";
 import { computedValue } from "../../shared/derived";
 import { formatDuration, isOverdue, newId, numericValue, optionLabels, PALETTE, statusLabel, valueToText, type ValueContext } from "../../shared/columns";
 import { Avatar, AvatarStack, ColorGrid, Popover } from "../components/ui";
-import { cn, fmtBytes, fmtDate, textOn, timeAgo, todayISO, toISO } from "../lib/util";
+import { cn, fmtBytes, fmtDate, textOn, timeAgo, todayISO, toISO, fmtRange } from "../lib/util";
 import { api, fileUrl } from "../lib/api";
 import { toastError } from "../lib/toast";
 
@@ -235,7 +235,6 @@ export function DateEditor({ value, time, withTime, onChange }: { value?: string
 // ---- Timeline ----
 function TimelineCell({ item, column, env }: CellProps) {
   const v = item.vals[column.id] as { from?: string; to?: string } | null;
-  const groupColor = "#579bfc";
   let pct = 0;
   if (v?.from && v.to) {
     const a = new Date(v.from).getTime(), b = new Date(v.to).getTime() + 86400000, n = Date.now();
@@ -244,9 +243,9 @@ function TimelineCell({ item, column, env }: CellProps) {
   return (
     <PopCell disabled={env.readOnly} width={260} editor={() => <TimelineEditor value={v} onChange={(nv) => env.setValue(item.id, column.id, nv)} />}>
       {v?.from ? (
-        <div className="relative w-[85%] h-6 rounded-full overflow-hidden text-white text-xs flex items-center justify-center" style={{ background: "#333333" }}>
-          <div className="absolute inset-y-0 left-0" style={{ width: `${pct}%`, background: groupColor }} />
-          <span className="relative">{fmtDate(v.from)} – {fmtDate(v.to ?? v.from)}</span>
+        <div className="relative w-[88%] h-6 rounded-full overflow-hidden text-xs flex items-center justify-center bg-surface-3 border border-line-soft" title={`${fmtDate(v.from)} – ${fmtDate(v.to ?? v.from)}`}>
+          <div className="absolute inset-y-0 left-0" style={{ width: `${pct}%`, background: "var(--grad)", opacity: 0.85 }} />
+          <span className="relative px-2 truncate whitespace-nowrap font-medium" style={{ color: pct > 50 ? "#fff" : "var(--text)" }}>{fmtRange(v.from, v.to ?? v.from)}</span>
         </div>
       ) : (
         <div className="w-[85%] h-6 rounded-full bg-surface-3 opacity-0 group-hover/row:opacity-100" />

@@ -85,7 +85,7 @@ function Preferences() {
       toastError(e);
     }
   };
-  const theme = me?.settings?.theme ?? "system";
+  const theme = me?.settings?.theme ?? "dark";
   return (
     <div className="space-y-6">
       <div>

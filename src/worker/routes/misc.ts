@@ -5,6 +5,8 @@ import type { AppEnv } from "../env";
 import { all, now, run, toColumn, toItem, qs, parseJSON } from "../lib/db";
 import { visibleBoardIds } from "../lib/perms";
 import { embed } from "../lib/ai";
+import { progressColumn, rollup } from "../lib/portfolio";
+import { requireWorkspace } from "../lib/perms";
 
 const r = new Hono<AppEnv>();
 
@@ -38,6 +40,53 @@ r.delete("/notifications/:id", async (c) => {
 });
 
 // ---- My Work: everything assigned to me across all boards ----
+// ---- Portfolio roll-up for the workspace dashboard ----
+r.get("/portfolio", async (c) => {
+  const uid = c.get("user").id;
+  const wsId = c.req.query("workspace");
+  if (!wsId) return c.json({ error: "workspace is required" }, 400);
+  await requireWorkspace(c.env, wsId, uid, "view");
+  const ids = await visibleBoardIds(c.env, uid, wsId);
+  const boards = ids.length
+    ? await all<{ id: string; name: string; icon: string | null; folder: string | null; item_noun: string; updated_at: number }>(
+        c.env.DB,
+        `SELECT b.id, b.name, b.icon, f.name AS folder, b.item_noun, b.updated_at FROM boards b LEFT JOIN folders f ON f.id = b.folder_id
+          WHERE b.id IN (${qs(ids.length)}) AND b.is_template = 0 ORDER BY b.updated_at DESC LIMIT 60`,
+        ...ids,
+      )
+    : [];
+  const boardIds = boards.map((b) => b.id);
+  const columns: ReturnType<typeof toColumn>[] = [];
+  const items: ReturnType<typeof toItem>[] = [];
+  const doneAt = new Map<string, number>();
+  const since = now() - 8 * 7 * 86400000;
+  for (let i = 0; i < boardIds.length && items.length < 6000; i += 40) {
+    const chunk = boardIds.slice(i, i + 40);
+    const cols = (await all(c.env.DB, `SELECT * FROM columns WHERE board_id IN (${qs(chunk.length)})`, ...chunk)).map(toColumn);
+    columns.push(...cols);
+    items.push(
+      ...(await all(c.env.DB, `SELECT * FROM items WHERE board_id IN (${qs(chunk.length)}) AND deleted_at IS NULL AND archived_at IS NULL LIMIT 3000`, ...chunk)).map(toItem),
+    );
+    // when items moved to a "done" label, for the burn-up chart
+    const prog = chunk.map((b) => progressColumn(cols.filter((x) => x.board_id === b))).filter((x) => !!x);
+    if (!prog.length) continue;
+    const doneLabels = new Map(prog.map((p) => [p.id, new Set((p.settings.labels ?? []).filter((l) => l.done).map((l) => l.id))]));
+    const changes = await all<{ item_id: string; column_id: string; new_value: string | null; created_at: number }>(
+      c.env.DB,
+      `SELECT item_id, column_id, new_value, created_at FROM activity
+        WHERE board_id IN (${qs(chunk.length)}) AND action = 'column_changed' AND column_id IN (${qs(prog.length)}) AND created_at > ? ORDER BY created_at`,
+      ...chunk,
+      ...prog.map((p) => p.id),
+      since,
+    );
+    for (const ch of changes) {
+      const label = parseJSON<{ label?: string } | null>(ch.new_value, null)?.label;
+      if (label && doneLabels.get(ch.column_id)?.has(label)) doneAt.set(ch.item_id, ch.created_at);
+    }
+  }
+  return c.json(rollup(boards, columns, items, doneAt));
+});
+
 r.get("/my-work", async (c) => {
   const uid = c.get("user").id;
   const boardIds = await visibleBoardIds(c.env, uid);

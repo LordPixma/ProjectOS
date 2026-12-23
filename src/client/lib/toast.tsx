@@ -33,7 +33,7 @@ export function Toaster() {
       {items.map((t) => (
         <div
           key={t.id}
-          className={`animate-pop pointer-events-auto flex items-center gap-3 rounded-lg px-4 py-2.5 shadow-pop text-sm text-white max-w-[520px] ${t.kind === "error" ? "bg-danger" : t.kind === "success" ? "bg-[#00854d]" : "bg-[#323338]"}`}
+          className={`animate-pop pointer-events-auto flex items-center gap-3 rounded-lg px-4 py-2.5 shadow-pop text-sm text-white max-w-[520px] ${t.kind === "error" ? "bg-danger" : t.kind === "success" ? "bg-[#00854d]" : "bg-surface-3 border border-line !text-fg"}`}
         >
           {t.icon && <span>{t.icon}</span>}
           <span className="line-clamp-2">{t.text}</span>
