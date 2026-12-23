@@ -65,6 +65,16 @@ function App() {
   );
 }
 
+// A deploy replaces the hashed files, so a tab opened before it can ask for a chunk that's gone.
+// Reload to pick up the new version; the timestamp stops a reload loop if the chunk really is broken.
+window.addEventListener("vite:preloadError", (e) => {
+  const last = Number(sessionStorage.getItem("dw:chunk-reload") ?? 0);
+  if (Date.now() - last < 30_000) return;
+  sessionStorage.setItem("dw:chunk-reload", String(Date.now()));
+  e.preventDefault();
+  window.location.reload();
+});
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
