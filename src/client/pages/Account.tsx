@@ -1,7 +1,7 @@
 // Personal account: profile, avatar, preferences, password, API tokens.
 import { useEffect, useRef, useState } from "react";
 import { Copy, KeyRound, Plug, Trash2, Upload, Sun, Moon, Monitor } from "lucide-react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
 import { toast, toastError } from "../lib/toast";
@@ -183,15 +183,19 @@ function Connections() {
   );
 }
 
+interface ApiToken { id: string; name: string; prefix: string; access: "read" | "full"; created_at: number; expires_at: number | null; last_used_at: number | null }
+
 function Tokens() {
-  const [list, setList] = useState<{ id: string; name: string; prefix: string; created_at: number; last_used_at: number | null }[] | null>(null);
+  const [list, setList] = useState<ApiToken[] | null>(null);
   const [name, setName] = useState("");
+  const [access, setAccess] = useState<ApiToken["access"]>("full");
+  const [days, setDays] = useState("90");
   const [created, setCreated] = useState<string | null>(null);
-  const load = () => api.get<NonNullable<typeof list>>("/auth/tokens").then(setList).catch(toastError);
+  const load = () => api.get<ApiToken[]>("/auth/tokens").then(setList).catch(toastError);
   useEffect(() => void load(), []);
   const create = async () => {
     try {
-      const r = await api.post<{ token: string }>("/auth/tokens", { name });
+      const r = await api.post<{ token: string }>("/auth/tokens", { name, access, expiresInDays: Number(days) || null });
       setCreated(r.token);
       setName("");
       load();
@@ -199,12 +203,15 @@ function Tokens() {
       toastError(e);
     }
   };
+  const state = (t: ApiToken) => (!t.expires_at ? "never expires" : t.expires_at < Date.now() ? "expired" : `expires ${new Date(t.expires_at).toLocaleDateString()}`);
   return (
     <div className="space-y-5">
-      <p className="text-sm text-fg-2">Personal API tokens let scripts and integrations act as you. Send them as <code className="kbd">Authorization: Bearer dw_…</code>.</p>
-      <div className="flex gap-2">
-        <input className="input flex-1" placeholder="Token name, e.g. Zapier" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name && create()} />
-        <button className="btn-primary" disabled={!name} onClick={create}><KeyRound size={15} /> Generate</button>
+      <p className="text-sm text-fg-2">API tokens let your scripts and integrations act as you. See the <Link className="text-primary underline" to="/developers">API reference</Link> for what they can do.</p>
+      <div className="card p-4 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
+        <label className="block min-w-0"><span className="label">Name</span><input className="input w-full" placeholder="e.g. Reporting script" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name.trim() && create()} /></label>
+        <label className="block"><span className="label">Access</span><select className="input w-full" value={access} onChange={(e) => setAccess(e.target.value as ApiToken["access"])}><option value="full">Read and edit</option><option value="read">Read only</option></select></label>
+        <label className="block"><span className="label">Expires</span><select className="input w-full" value={days} onChange={(e) => setDays(e.target.value)}><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option><option value="0">Never</option></select></label>
+        <button className="btn-primary h-9" disabled={!name.trim()} onClick={create}><KeyRound size={15} /> Create token</button>
       </div>
       {created && (
         <div className="bg-warning/15 rounded-lg p-3 text-sm">
@@ -215,12 +222,13 @@ function Tokens() {
       <div className="card divide-y divide-line-soft">
         {!list ? <div className="p-4"><Spinner /></div> : list.length === 0 ? <div className="p-4 text-sm text-fg-3">No tokens yet.</div> : list.map((t) => (
           <div key={t.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-            <KeyRound size={15} className="text-fg-3" />
-            <div className="flex-1"><div className="font-medium">{t.name}</div><div className="text-xs text-fg-3"><code>{t.prefix}…</code> · created {timeAgo(t.created_at)} · {t.last_used_at ? `last used ${timeAgo(t.last_used_at)}` : "never used"}</div></div>
-            <button className="icon-btn" onClick={async () => { if (await confirmDialog(`Revoke “${t.name}”?`, { danger: true, ok: "Revoke" })) { await api.del(`/auth/tokens/${t.id}`).catch(toastError); load(); } }}><Trash2 size={14} /></button>
+            <KeyRound size={15} className="text-fg-3 shrink-0" />
+            <div className="flex-1 min-w-0"><div className="font-medium truncate">{t.name}</div><div className="text-xs text-fg-3"><code>{t.prefix}…</code> · {t.access === "read" ? "read only" : "read and edit"} · {state(t)} · {t.last_used_at ? `last used ${timeAgo(t.last_used_at)}` : "never used"}</div></div>
+            <button className="icon-btn" aria-label={`Revoke ${t.name}`} onClick={async () => { if (await confirmDialog(`Revoke “${t.name}”? Anything using it stops working.`, { danger: true, ok: "Revoke" })) { await api.del(`/auth/tokens/${t.id}`).catch(toastError); load(); } }}><Trash2 size={14} /></button>
           </div>
         ))}
       </div>
+      <p className="text-xs text-fg-3">Tokens keep working after a password change. Revoke any you don't recognise.</p>
     </div>
   );
 }

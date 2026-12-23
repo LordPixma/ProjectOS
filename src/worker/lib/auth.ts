@@ -89,10 +89,12 @@ async function sessionUser(env: Env, token: string | undefined) {
 }
 
 async function apiTokenUser(env: Env, bearer: string) {
-  const row = await first<{ id: string; user_id: string }>(env.DB, "SELECT id, user_id FROM api_tokens WHERE token_hash = ?", await sha256(bearer));
-  if (!row) return null;
-  await run(env.DB, "UPDATE api_tokens SET last_used_at = ? WHERE id = ?", now(), row.id);
-  return userById(env, row.user_id);
+  const row = await first<{ id: string; user_id: string; access: "read" | "full"; expires_at: number | null; last_used_at: number | null }>(env.DB, "SELECT id, user_id, access, expires_at, last_used_at FROM api_tokens WHERE token_hash = ?", await sha256(bearer));
+  if (!row || (row.expires_at && row.expires_at < now())) return null;
+  // once a minute is precise enough, and saves a write on every call
+  if ((row.last_used_at ?? 0) < now() - 60_000) await run(env.DB, "UPDATE api_tokens SET last_used_at = ? WHERE id = ?", now(), row.id);
+  const user = await userById(env, row.user_id);
+  return user && { user, access: row.access };
 }
 
 // ---- Cloudflare Access (optional SSO) --------------------------------------
@@ -158,15 +160,27 @@ export async function resolveUser(c: Context<AppEnv>): Promise<AuthUser | null> 
     if (u) return u;
   }
   const auth = c.req.header("Authorization");
-  if (auth?.startsWith("Bearer dw_")) return apiTokenUser(c.env, auth.slice(7));
+  if (auth?.startsWith("Bearer dw_")) {
+    const t = await apiTokenUser(c.env, auth.slice(7));
+    if (!t) return null;
+    c.set("access", t.access);
+    return t.user;
+  }
   return sessionUser(c.env, getCookie(c, SESSION_COOKIE));
 }
 
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = await resolveUser(c);
   if (!user) throw new HTTPException(401, { message: "Not signed in" });
+  if (c.get("access") === "read" && c.req.method !== "GET" && c.req.method !== "HEAD") throw new HTTPException(403, { message: "This API token is read-only" });
   c.set("user", user);
   await next();
+};
+
+/** For account security settings: a leaked API token must not be able to mint tokens or approve apps that outlive it. */
+export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (c.req.header("Authorization") || internalUsers.has(c.req.raw)) throw new HTTPException(403, { message: "API tokens can't be used here. Sign in to Daywin instead" });
+  return requireAuth(c, next);
 };
 
 /**

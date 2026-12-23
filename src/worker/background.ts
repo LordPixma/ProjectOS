@@ -6,7 +6,7 @@ import { all, first, now, parseJSON, run, toAutomation, toColumn, qs } from "./l
 import { executeAction, finishRun, runAutomationsForEvent, runScheduledAutomations } from "./lib/automations";
 import { embedMany, itemToText } from "./lib/ai";
 import { notify } from "./lib/notify";
-import { statusLabel } from "../shared/columns";
+import { newId, statusLabel } from "../shared/columns";
 import type { Waiter } from "./lib/events";
 
 // ---- Queue: domain events ---------------------------------------------------
@@ -18,6 +18,10 @@ export async function handleQueue(batch: MessageBatch<DomainEvent>, env: Env, ct
     if (e.type === "board.index") {
       await indexBoard(env, e.boardId).catch((err) => console.warn("board indexing skipped", String(err)));
       msg.ack();
+      continue;
+    }
+    if (e.type === "webhook.deliver") {
+      await sendWebhook(env, e).then(() => msg.ack(), () => msg.retry({ delaySeconds: 60 }));
       continue;
     }
     try {
@@ -58,25 +62,43 @@ async function assignmentNotifications(env: Env, e: DomainEvent) {
   });
 }
 
-/** Outbound webhooks, signed with HMAC-SHA256 (X-Daywin-Signature). */
+/** Waits before each new try of a failed webhook delivery: 1 min, 5 min, 30 min, 2 h, 6 h. */
+const WEBHOOK_RETRY_SECONDS = [60, 300, 1800, 7200, 21600];
+
+/** Outbound webhooks for a board event. */
 async function deliverWebhooks(env: Env, e: DomainEvent) {
-  const hooks = await all<{ id: string; url: string; events: string; secret: string }>(env.DB, "SELECT * FROM webhooks WHERE board_id = ? AND enabled = 1", e.boardId);
-  for (const h of hooks) {
-    const events = parseJSON<string[]>(h.events, ["*"]);
-    if (!events.includes("*") && !events.includes(e.type)) continue;
-    const item = e.itemId ? await first(env.DB, "SELECT id, name, group_id, vals, updated_at FROM items WHERE id = ?", e.itemId) : null;
-    const body = JSON.stringify({ event: e, item: item ? { ...item, vals: parseJSON(item.vals, {}) } : null });
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(h.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const sig = [...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    let status = 0;
-    try {
-      const res = await fetch(h.url, { method: "POST", headers: { "Content-Type": "application/json", "X-Daywin-Event": e.type, "X-Daywin-Signature": `sha256=${sig}` }, body });
-      status = res.status;
-    } catch {
-      status = 599;
-    }
-    await run(env.DB, "UPDATE webhooks SET last_status = ?, last_delivery_at = ? WHERE id = ?", status, now(), h.id);
+  const hooks = await all<{ id: string; events: string }>(env.DB, "SELECT id, events FROM webhooks WHERE board_id = ? AND enabled = 1", e.boardId);
+  const wanted = hooks.filter((h) => { const ev = parseJSON<string[]>(h.events, ["*"]); return ev.includes("*") || ev.includes(e.type); });
+  if (!wanted.length) return;
+  const item = e.itemId ? await first(env.DB, "SELECT id, name, group_id, vals, updated_at FROM items WHERE id = ?", e.itemId) : null;
+  const body = JSON.stringify({ event: e, item: item ? { ...item, vals: parseJSON(item.vals, {}) } : null });
+  await Promise.all(wanted.map((h) => sendWebhook(env, { ...e, type: "webhook.deliver", webhook: { id: h.id, delivery: newId("dlv_"), event: e.type, body, attempt: 1 } })));
+}
+
+/** One delivery, signed with HMAC-SHA256. A failure is queued again until the retries run out. */
+async function sendWebhook(env: Env, msg: DomainEvent) {
+  const d = msg.webhook!;
+  const h = await first<{ url: string; secret: string }>(env.DB, "SELECT url, secret FROM webhooks WHERE id = ? AND enabled = 1", d.id);
+  if (!h) return; // removed or switched off since
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(h.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = [...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(d.body)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  let status = 599; // no answer
+  try {
+    const res = await fetch(h.url, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+      headers: { "Content-Type": "application/json", "User-Agent": "Daywin-Webhooks/1", "X-Daywin-Event": d.event, "X-Daywin-Delivery": d.delivery, "X-Daywin-Signature": `sha256=${sig}` },
+      body: d.body,
+    });
+    status = res.status;
+    await res.body?.cancel();
+  } catch (err) {
+    console.warn("webhook delivery failed", d.id, String(err));
   }
+  await run(env.DB, "UPDATE webhooks SET last_status = ?, last_delivery_at = ? WHERE id = ?", status, now(), d.id);
+  const delaySeconds = WEBHOOK_RETRY_SECONDS[d.attempt - 1];
+  if ((status < 200 || status >= 300) && delaySeconds) await env.EVENTS.send({ ...msg, webhook: { ...d, attempt: d.attempt + 1 } }, { delaySeconds }).catch((err) => console.error("webhook retry not queued", String(err)));
 }
 
 /** Upsert item embeddings into Vectorize for semantic search and the AI assistant. */

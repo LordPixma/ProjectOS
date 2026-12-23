@@ -3,7 +3,7 @@
 import { Hono } from "hono";
 import { AuthorizationError, type ConsentDescription, type GrantSummary } from "@cloudflare/workers-oauth-provider";
 import type { AppEnv, AuthUser, Env } from "./env";
-import { requireAuth, resolveUser } from "./lib/auth";
+import { requireSession, resolveUser } from "./lib/auth";
 
 export const SCOPE_READ = "daywin:read";
 export const SCOPE_WRITE = "daywin:write";
@@ -68,6 +68,9 @@ const html = (body: string, status = 200, headers = new Headers()) => {
 
 export const oauthPages = new Hono<AppEnv>();
 
+// only a person signed in on this page can approve an app, never an API token
+oauthPages.use("*", async (c, next) => (c.req.header("Authorization") ? html(errorHtml("Open this page in your browser while signed in to Daywin."), 403) : next()));
+
 oauthPages.onError((err, c) => {
   if (err instanceof AuthorizationError) return err.redirectTo ? c.redirect(err.redirectTo) : html(errorHtml(err.description), 400);
   console.error("oauth page failed", err);
@@ -129,7 +132,7 @@ export async function revokeAllGrants(env: Env, userId: string) {
 }
 
 export const connections = new Hono<AppEnv>();
-connections.use("*", requireAuth);
+connections.use("*", requireSession);
 
 connections.get("/", async (c) => {
   const grants = await userGrants(c.env, c.get("user").id);

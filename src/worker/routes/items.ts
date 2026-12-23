@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
-import { all, badRequest, first, loadUpdate, loadUpdates, now, run, toItem, qs } from "../lib/db";
+import { all, badRequest, first, loadUpdate, loadUpdates, notFound, now, run, toItem, qs } from "../lib/db";
 import { requireBoard, requireItem } from "../lib/perms";
 import { archiveItem, createItem, duplicateItem, getItem, moveItem, renameItem, setColumnValue } from "../lib/items";
 import { broadcast, emit, logActivity } from "../lib/events";
@@ -121,7 +121,7 @@ r.post("/:id/archive", async (c) => {
 
 r.post("/:id/restore", async (c) => {
   const row = await first<{ board_id: string }>(c.env.DB, "SELECT board_id FROM items WHERE id = ?", c.req.param("id"));
-  if (!row) badRequest("No item");
+  if (!row) notFound("Item not found");
   await requireBoard(c.env, row.board_id, c.get("user").id, "edit");
   return c.json(await archiveItem(c.env, c.executionCtx, actor(c), c.req.param("id"), "restore"));
 });
@@ -197,7 +197,7 @@ r.post("/:id/updates", async (c) => {
 
 r.patch("/updates/:uid", async (c) => {
   const up = await first<{ user_id: string; board_id: string; item_id: string }>(c.env.DB, "SELECT * FROM updates WHERE id = ?", c.req.param("uid"));
-  if (!up) badRequest("No update");
+  if (!up) notFound("Comment not found");
   const board = await requireBoard(c.env, up.board_id, c.get("user").id);
   const body = z.object({ body: z.string().min(1).max(50000).optional(), pinned: z.boolean().optional() }).parse(await c.req.json());
   if (body.body !== undefined) {
@@ -212,7 +212,7 @@ r.patch("/updates/:uid", async (c) => {
 
 r.delete("/updates/:uid", async (c) => {
   const up = await first<{ user_id: string; board_id: string; item_id: string }>(c.env.DB, "SELECT * FROM updates WHERE id = ?", c.req.param("uid"));
-  if (!up) badRequest("No update");
+  if (!up) notFound("Comment not found");
   const board = await requireBoard(c.env, up.board_id, c.get("user").id);
   if (up.user_id !== c.get("user").id && board.my_role !== "owner") badRequest("You can only delete your own updates");
   await run(c.env.DB, "DELETE FROM updates WHERE id = ?", c.req.param("uid"));
@@ -222,7 +222,7 @@ r.delete("/updates/:uid", async (c) => {
 
 r.post("/updates/:uid/react", async (c) => {
   const up = await first<{ board_id: string; user_id: string; item_id: string }>(c.env.DB, "SELECT * FROM updates WHERE id = ?", c.req.param("uid"));
-  if (!up) badRequest("No update");
+  if (!up) notFound("Comment not found");
   await requireBoard(c.env, up.board_id, c.get("user").id);
   const { emoji } = z.object({ emoji: z.string().min(1).max(16) }).parse(await c.req.json());
   const uid = c.get("user").id;

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
-import { createSession, destroySession, ensurePersonalWorkspace, hashPassword, requireAuth, resolveUser, verifyPassword, verifyTurnstile, randomToken, sha256 } from "../lib/auth";
+import { createSession, destroySession, ensurePersonalWorkspace, hashPassword, requireAuth, requireSession, resolveUser, verifyPassword, verifyTurnstile, randomToken, sha256 } from "../lib/auth";
 import { all, badRequest, first, now, run, parseJSON } from "../lib/db";
 import { newId, PALETTE } from "../../shared/columns";
 import { HTTPException } from "hono/http-exception";
@@ -89,7 +89,7 @@ r.patch("/me", requireAuth, async (c) => {
   return c.json({ ok: true });
 });
 
-r.post("/password", requireAuth, async (c) => {
+r.post("/password", requireSession, async (c) => {
   const body = z.object({ current: z.string(), next: z.string().min(8) }).parse(await c.req.json());
   const u = await first<{ password_hash: string }>(c.env.DB, "SELECT password_hash FROM users WHERE id = ?", c.get("user").id);
   if (!(await verifyPassword(body.current, u?.password_hash))) badRequest("Current password is wrong");
@@ -197,17 +197,18 @@ r.post("/invites/:token/accept", requireAuth, async (c) => {
 });
 
 // ---- Personal API tokens ----
-r.get("/tokens", requireAuth, async (c) => c.json(await all(c.env.DB, "SELECT id, name, prefix, created_at, last_used_at FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC", c.get("user").id)));
+r.get("/tokens", requireSession, async (c) => c.json(await all(c.env.DB, "SELECT id, name, prefix, access, created_at, expires_at, last_used_at FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC", c.get("user").id)));
 
-r.post("/tokens", requireAuth, async (c) => {
-  const { name } = z.object({ name: z.string().min(1).max(100) }).parse(await c.req.json());
+r.post("/tokens", requireSession, async (c) => {
+  const body = z.object({ name: z.string().min(1).max(100), access: z.enum(["read", "full"]).default("full"), expiresInDays: z.number().int().min(1).max(3650).nullable().default(null) }).parse(await c.req.json());
   const token = `dw_${randomToken(24)}`;
   const id = newId("tok_");
-  await run(c.env.DB, "INSERT INTO api_tokens (id, user_id, name, token_hash, prefix, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, c.get("user").id, name, await sha256(token), token.slice(0, 9), now());
+  const t = now();
+  await run(c.env.DB, "INSERT INTO api_tokens (id, user_id, name, token_hash, prefix, access, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, c.get("user").id, body.name, await sha256(token), token.slice(0, 9), body.access, body.expiresInDays ? t + body.expiresInDays * 86400000 : null, t);
   return c.json({ id, token });
 });
 
-r.delete("/tokens/:id", requireAuth, async (c) => {
+r.delete("/tokens/:id", requireSession, async (c) => {
   await run(c.env.DB, "DELETE FROM api_tokens WHERE id = ? AND user_id = ?", c.req.param("id"), c.get("user").id);
   return c.json({ ok: true });
 });

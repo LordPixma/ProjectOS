@@ -45,4 +45,4 @@ export interface AuthUser {
   color: string;
 }
 
-export type AppEnv = { Bindings: Env; Variables: { user: AuthUser; requestId: string } };
+export type AppEnv = { Bindings: Env; Variables: { user: AuthUser; requestId: string; access?: "read" | "full" } };

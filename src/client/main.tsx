@@ -20,6 +20,7 @@ const WorkspaceSettings = lazy(() => import("./pages/WorkspaceSettings"));
 const AccountPage = lazy(() => import("./pages/Account"));
 const PublicFormPage = lazy(() => import("./pages/PublicForm"));
 const PublicBoardPage = lazy(() => import("./pages/PublicBoard"));
+const DevelopersPage = lazy(() => import("./pages/Developers"));
 const TrashPage = lazy(() => import("./pages/Trash"));
 
 function Protected({ children }: { children: React.ReactNode }) {
@@ -40,6 +41,7 @@ function App() {
         <Route path="/reset" element={<ResetPage />} />
         <Route path="/invite/:token" element={<InvitePage />} />
         <Route path="/f/:token" element={<PublicFormPage />} />
+        <Route path="/developers" element={<DevelopersPage />} />
         <Route path="/share/:token" element={<PublicBoardPage />} />
         <Route
           element={

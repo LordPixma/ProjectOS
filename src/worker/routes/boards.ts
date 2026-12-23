@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, Env } from "../env";
 import type { Board, Column, Item, Member } from "../../shared/types";
-import { all, badRequest, first, now, run, toColumn, toGroup, toItem, toView, nextPosition, qs, parseJSON, toBoard, sentOnly } from "../lib/db";
+import { all, badRequest, first, notFound, now, run, toColumn, toGroup, toItem, toView, nextPosition, qs, parseJSON, toBoard, sentOnly } from "../lib/db";
 import { requireBoard, requireWorkspace } from "../lib/perms";
 import { COLUMN_TYPE_MAP, GROUP_COLORS, newId, valueToText } from "../../shared/columns";
 import { withComputed } from "../../shared/derived";
@@ -162,7 +162,7 @@ r.delete("/:id", async (c) => {
 r.post("/:id/restore", async (c) => {
   const id = c.req.param("id");
   const row = await first(c.env.DB, "SELECT * FROM boards WHERE id = ?", id);
-  if (!row) badRequest("No board");
+  if (!row) notFound("Board not found");
   await requireWorkspace(c.env, toBoard(row).workspace_id, c.get("user").id, "edit");
   await run(c.env.DB, "UPDATE boards SET archived_at = NULL WHERE id = ?", id);
   return c.json({ ok: true });

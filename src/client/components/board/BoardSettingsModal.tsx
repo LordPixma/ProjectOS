@@ -300,17 +300,13 @@ function Integrations() {
       </div>
       <div>
         <div className="font-medium flex items-center gap-1.5 mb-1"><Code2 size={15} /> REST API</div>
-        <div className="text-xs text-fg-3 mb-2">Create a personal API token under <b>Account → API tokens</b>, then call the API with a Bearer header.</div>
-        <pre className="bg-surface-2 rounded-lg p-3 text-xs overflow-x-auto">{`# read this board
-curl -H "Authorization: Bearer dw_…" ${location.origin}/api/boards/${bundle.board.id}
+        <div className="text-xs text-fg-3 mb-2">Create a token under <a className="underline" href="/account?tab=api">My account → API tokens</a>. The <a className="underline" href="/developers" target="_blank" rel="noreferrer">API reference</a> covers every endpoint.</div>
+        <pre className="bg-surface-2 rounded-lg p-3 text-xs overflow-x-auto">{`# list this board's items
+curl -H "Authorization: Bearer dw_…" "${location.origin}/api/v1/boards/${bundle.board.id}/items"
 
 # create an item
 curl -X POST -H "Authorization: Bearer dw_…" -H "Content-Type: application/json" \\
-  -d '{"boardId":"${bundle.board.id}","name":"From the API"}' ${location.origin}/api/items
-
-# set a column value
-curl -X PUT -H "Authorization: Bearer dw_…" -H "Content-Type: application/json" \\
-  -d '{"value":{"text":"hello"}}' ${location.origin}/api/items/<itemId>/values/<columnId>`}</pre>
+  -d '{"name":"From the API"}' "${location.origin}/api/v1/boards/${bundle.board.id}/items"`}</pre>
       </div>
     </div>
   );

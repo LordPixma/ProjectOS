@@ -156,12 +156,14 @@ The Worker is also a remote MCP server at `/mcp`, so Daywin can be added to Clau
 
 Sign-in is OAuth 2.1 with PKCE and client registration (`@cloudflare/workers-oauth-provider`, tokens hashed in KV). There are 8 read tools and 9 write tools in `src/worker/mcp.ts`. Each one calls the app's own API as the connected user, so permissions, automations and realtime apply as usual. Connected apps are listed under **Account → Connect to Claude**, where they can be disconnected; a password change disconnects them all. `APP_URL` must match the address people use, because tokens are bound to it (for local testing set `APP_URL=http://localhost:5173` in `.dev.vars`).
 
-## API
+## Public API
 
-Every UI action goes through the REST API under `/api`. You can call it with a personal token from **Account → API tokens**:
+The REST API lives at `/api/v1`, with a reference at `/developers` and an OpenAPI 3.1 file at `/api/v1/openapi.json`. It covers workspaces, boards, groups, columns, items, comments, files, docs, search and webhooks. Create a token under **Account → API tokens** (read-only or read and edit, with an optional expiry):
 
 ```bash
-curl -H "Authorization: Bearer dw_…" https://<your-app>/api/boards/<boardId>
+curl "https://<your-app>/api/v1/boards/<boardId>/items?where[Status]=Stuck" -H "Authorization: Bearer dw_…"
 ```
 
-Outgoing webhooks are signed with HMAC-SHA256 (`X-Daywin-Signature`).
+Every endpoint is one entry in `src/worker/routes/v1.ts`. That entry sets up the route, checks the input and writes the documentation, so adding an entry is all a new endpoint needs. The unversioned routes under `/api` belong to the app itself and can change without notice.
+
+Webhooks are signed with HMAC-SHA256 (`X-Daywin-Signature`) and retried five times over about nine hours if the receiver doesn't answer with a 2xx.

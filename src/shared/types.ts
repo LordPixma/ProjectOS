@@ -508,7 +508,8 @@ export interface DomainEvent {
     | "update.created"
     | "form.submitted"
     | "column.changed"
-    | "board.index"; // internal: (re)embed every item on a board after bulk creation
+    | "board.index" // internal: (re)embed every item on a board after bulk creation
+    | "webhook.deliver"; // internal: one webhook delivery (first test, or a retry)
   workspaceId: ID;
   boardId: ID;
   itemId?: ID;
@@ -521,5 +522,6 @@ export interface DomainEvent {
   updateId?: ID;
   parentId?: ID | null;
   depth?: number; // automation chain depth (loop guard)
+  webhook?: { id: ID; delivery: ID; event: string; body: string; attempt: number }; // webhook.deliver only
   at: number;
 }

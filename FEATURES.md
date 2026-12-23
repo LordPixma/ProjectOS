@@ -17,7 +17,7 @@ This is the feature set I built against. It was assembled from the core of monda
 | Board privacy: main / private / shareable; board-level owner, editor and viewer roles | monday | ✅ |
 | Invites by email or shareable link, pending invites, revoke | both | ✅ |
 | Teams | monday Teams, ClickUp Teams | ✅ |
-| Personal API tokens and a REST API for everything | monday API, ClickUp API | ✅ |
+| Public REST API (`/api/v1`) with a reference page, OpenAPI file, and read-only or expiring tokens | monday API, ClickUp API | ✅ |
 | Claude connector (remote MCP server with OAuth sign-in, read-only or read and edit) | monday MCP, ClickUp MCP | ✅ |
 | SSO (Cloudflare Access), Turnstile bot protection | enterprise SSO | ✅ (optional config) |
 | Workspace usage stats | monday admin | ✅ |

@@ -6,6 +6,7 @@ import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { actAs, requireAuth, resolveUser } from "./lib/auth";
 import { appOrigin, oauthPages, SCOPE_READ, SCOPE_WRITE, type McpProps } from "./oauth";
 import { handleMcp } from "./mcp";
+import type { Dispatch } from "./lib/plain";
 import { requireBoard, requireWorkspace } from "./lib/perms";
 import { first } from "./lib/db";
 import authRoutes from "./routes/auth";
@@ -18,6 +19,7 @@ import aiRoutes from "./routes/ai";
 import automationRoutes from "./routes/automations";
 import contentRoutes from "./routes/content";
 import publicRoutes from "./routes/public";
+import { apiV1 } from "./routes/v1";
 import { handleQueue, handleScheduled } from "./background";
 import type { DomainEvent } from "../shared/types";
 
@@ -44,6 +46,13 @@ app.get("/api/health", (c) => c.json({ ok: true, app: c.env.APP_NAME }));
 // Public (no auth)
 app.route("/api/auth", authRoutes);
 app.route("/api/public", publicRoutes);
+
+// Public API: its own token check, errors and CORS. It and the MCP connector run on the routes below.
+const dispatchTo = (env: Env, ctx: ExecutionContext): Dispatch => async (req, user) => {
+  actAs(req, user);
+  return app.fetch(req, env, ctx);
+};
+app.route("/api/v1", apiV1((c) => dispatchTo(c.env, c.executionCtx as ExecutionContext)));
 
 // Everything else requires a user
 app.use("/api/*", requireAuth);
@@ -102,10 +111,7 @@ const oauthProvider = (env: Env) =>
     apiRoute: "/mcp",
     apiHandler: {
       fetch: (req, env, ctx) =>
-        handleMcp(req, env, (ctx as unknown as { props: McpProps }).props, async (inner, user) => {
-          actAs(inner, user);
-          return app.fetch(inner, env, ctx);
-        }),
+        handleMcp(req, env, (ctx as unknown as { props: McpProps }).props, dispatchTo(env, ctx)),
     },
     defaultHandler: { fetch: (req, env, ctx) => app.fetch(req, env, ctx) },
     authorizeEndpoint: "/oauth/authorize",
