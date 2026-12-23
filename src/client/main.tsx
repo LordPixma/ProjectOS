@@ -7,7 +7,7 @@ import { AppProvider, useApp } from "./lib/app";
 import { Toaster } from "./lib/toast";
 import { ConfirmHost, PageLoader, PromptHost } from "./components/ui";
 import { Layout } from "./components/Layout";
-import { AuthPage, InvitePage } from "./pages/Auth";
+import { AuthPage, InvitePage, ForgotPage, ResetPage } from "./pages/Auth";
 
 const HomePage = lazy(() => import("./pages/Home"));
 const BoardPage = lazy(() => import("./pages/BoardPage"));
@@ -36,6 +36,8 @@ function App() {
       <Routes>
         <Route path="/login" element={<AuthPage mode="login" />} />
         <Route path="/signup" element={<AuthPage mode="signup" />} />
+        <Route path="/forgot" element={<ForgotPage />} />
+        <Route path="/reset" element={<ResetPage />} />
         <Route path="/invite/:token" element={<InvitePage />} />
         <Route path="/f/:token" element={<PublicFormPage />} />
         <Route path="/share/:token" element={<PublicBoardPage />} />

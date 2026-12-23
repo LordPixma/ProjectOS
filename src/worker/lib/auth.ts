@@ -78,8 +78,14 @@ async function userById(env: Env, id: string) {
 
 async function sessionUser(env: Env, token: string | undefined) {
   if (!token) return null;
-  const raw = await env.KV.get<{ userId: string }>(`sess:${await sha256(token)}`, "json");
-  return raw ? userById(env, raw.userId) : null;
+  const raw = await env.KV.get<{ userId: string; created?: number }>(`sess:${await sha256(token)}`, "json");
+  if (!raw) return null;
+  const u = await first<AuthUser & { password_changed_at: number | null }>(env.DB, "SELECT id, email, name, color, password_changed_at FROM users WHERE id = ?", raw.userId);
+  if (!u) return null;
+  // a password change or reset signs out every session that started before it
+  if (u.password_changed_at && (raw.created ?? 0) < u.password_changed_at) return null;
+  const { password_changed_at: _, ...user } = u;
+  return user;
 }
 
 async function apiTokenUser(env: Env, bearer: string) {

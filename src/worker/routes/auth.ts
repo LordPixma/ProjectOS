@@ -6,6 +6,7 @@ import { all, badRequest, first, now, run, parseJSON } from "../lib/db";
 import { newId, PALETTE } from "../../shared/columns";
 import { HTTPException } from "hono/http-exception";
 import { track } from "../lib/events";
+import { sendEmail } from "../lib/notify";
 
 const r = new Hono<AppEnv>();
 
@@ -36,7 +37,7 @@ r.post("/signup", async (c) => {
   await limit(c, "signup");
   const body = SignupBody.parse(await c.req.json());
   if (!(await verifyTurnstile(c.env, body.turnstileToken, c.req.header("CF-Connecting-IP"), "signup"))) badRequest("Bot check failed");
-  const exists = await first(c.env.DB, "SELECT 1 FROM users WHERE email = ?", body.email);
+  const exists = await first(c.env.DB, "SELECT 1 FROM users WHERE email = ? COLLATE NOCASE", body.email.trim());
   if (exists) badRequest("An account with that email already exists");
   const user = { id: newId("u_"), email: body.email.toLowerCase(), name: body.name.trim(), color: PALETTE[Math.floor(Math.random() * 12)] };
   await run(c.env.DB, "INSERT INTO users (id, email, name, password_hash, color, created_at) VALUES (?, ?, ?, ?, ?, ?)", user.id, user.email, user.name, await hashPassword(body.password), user.color, now());
@@ -51,7 +52,7 @@ r.post("/signup", async (c) => {
 r.post("/login", async (c) => {
   await limit(c, "login");
   const body = z.object({ email: z.string(), password: z.string() }).parse(await c.req.json());
-  const u = await first<{ id: string; password_hash: string; email: string; name: string; color: string }>(c.env.DB, "SELECT * FROM users WHERE email = ?", body.email.trim());
+  const u = await first<{ id: string; password_hash: string; email: string; name: string; color: string }>(c.env.DB, "SELECT * FROM users WHERE email = ? COLLATE NOCASE", body.email.trim());
   if (!u || !(await verifyPassword(body.password, u.password_hash))) throw new HTTPException(401, { message: "Wrong email or password" });
   await createSession(c, u.id);
   await run(c.env.DB, "UPDATE users SET last_seen_at = ? WHERE id = ?", now(), u.id);
@@ -91,8 +92,54 @@ r.post("/password", requireAuth, async (c) => {
   const body = z.object({ current: z.string(), next: z.string().min(8) }).parse(await c.req.json());
   const u = await first<{ password_hash: string }>(c.env.DB, "SELECT password_hash FROM users WHERE id = ?", c.get("user").id);
   if (!(await verifyPassword(body.current, u?.password_hash))) badRequest("Current password is wrong");
-  await run(c.env.DB, "UPDATE users SET password_hash = ? WHERE id = ?", await hashPassword(body.next), c.get("user").id);
+  await setPassword(c.env, c.get("user").id, body.next);
+  await createSession(c, c.get("user").id); // keep this device signed in; others are signed out
   return c.json({ ok: true });
+});
+
+async function setPassword(env: AppEnv["Bindings"], userId: string, password: string) {
+  // sessions store their start time in ms; one ms later so this request's new session survives
+  await run(env.DB, "UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?", await hashPassword(password), now() - 1, userId);
+}
+
+// ---- Forgot / reset password ----
+const RESET_TTL = 60 * 60; // 1 hour
+const RESETS_PER_EMAIL_PER_DAY = 5;
+
+r.post("/forgot", async (c) => {
+  await limit(c, "forgot");
+  const body = z.object({ email: z.string().email().max(200), turnstileToken: z.string().optional() }).parse(await c.req.json());
+  if (!(await verifyTurnstile(c.env, body.turnstileToken, c.req.header("CF-Connecting-IP"), "forgot"))) badRequest("Bot check failed");
+  const email = body.email.trim().toLowerCase();
+  const u = await first<{ id: string; email: string; name: string }>(c.env.DB, "SELECT id, email, name FROM users WHERE email = ? COLLATE NOCASE", email);
+  // Same answer whether or not the account exists, so this can't be used to find out who has one.
+  if (u) {
+    const capKey = `pwreset-mail:${u.id}:${new Date().toISOString().slice(0, 10)}`;
+    const sent = parseInt((await c.env.KV.get(capKey)) ?? "0", 10);
+    if (sent < RESETS_PER_EMAIL_PER_DAY) {
+      const token = randomToken();
+      await c.env.KV.put(`pwreset:${await sha256(token)}`, JSON.stringify({ userId: u.id, created: now() }), { expirationTtl: RESET_TTL });
+      await c.env.KV.put(capKey, String(sent + 1), { expirationTtl: 2 * 86400 });
+      const text = `Hi ${u.name.split(" ")[0]},\n\nSomeone asked to reset the password for your ${c.env.APP_NAME} account (${u.email}). Use the button below to choose a new one. The link works once and expires in 1 hour.\n\nIf this wasn't you, ignore this email: your password stays the same.`;
+      c.executionCtx.waitUntil(sendEmail(c.env, u.email, `Reset your ${c.env.APP_NAME} password`, text, `/reset?token=${encodeURIComponent(token)}`, { settingsFooter: false, button: "Choose a new password" }));
+    }
+  }
+  return c.json({ ok: true });
+});
+
+r.post("/reset", async (c) => {
+  await limit(c, "reset");
+  const body = z.object({ token: z.string().min(20).max(200), password: z.string().min(8).max(200) }).parse(await c.req.json());
+  const key = `pwreset:${await sha256(body.token)}`;
+  const raw = await c.env.KV.get<{ userId: string }>(key, "json");
+  if (!raw) badRequest("This reset link is invalid or has expired. Ask for a new one.");
+  await c.env.KV.delete(key); // single use
+  const u = await first<{ id: string; email: string; name: string; color: string }>(c.env.DB, "SELECT id, email, name, color FROM users WHERE id = ?", raw!.userId);
+  if (!u) badRequest("This reset link is invalid or has expired. Ask for a new one.");
+  await setPassword(c.env, u!.id, body.password);
+  await createSession(c, u!.id);
+  track(c.env, "password_reset");
+  return c.json({ user: u });
 });
 
 // ---- Avatars (R2) ----
