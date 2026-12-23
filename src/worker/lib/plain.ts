@@ -41,7 +41,7 @@ export function internalApi(env: Env, me: AuthUser, dispatch: Dispatch) {
     const res = await dispatch(new Request(`${appOrigin(env)}/api${path}`, { method, ...init }), me);
     if (res.ok) return res;
     const { error } = (await res.json().catch(() => ({}))) as { error?: string };
-    throw res.status < 500 ? new PlainError(error ?? `Daywin refused the request (${res.status}).`, res.status) : new Error(`${method} ${path} → ${res.status}`);
+    throw res.status < 500 ? new PlainError(error ?? `ProjectOS refused the request (${res.status}).`, res.status) : new Error(`${method} ${path} → ${res.status}`);
   };
   const call: ApiCall = async <T>(method: string, path: string, body?: unknown) => (await send(method, path, body)).json() as Promise<T>;
   return { send, call };
@@ -139,7 +139,7 @@ export function findPerson(b: Bundle, who: string, me: AuthUser) {
   const hits = exact.length ? exact : b.members.filter((m) => m.name.toLowerCase().split(/\s+/).includes(who.trim().toLowerCase()));
   if (hits.length === 1) return hits[0].id;
   const list = (hits.length ? hits : b.members).map((m) => `${m.name} <${m.email}>`).join(", ");
-  throw new PlainError(hits.length ? `"${who}" matches several people: ${list}. Use an email.` : `Nobody called "${who}" can be assigned on this board. People: ${list}.`);
+  throw new PlainError(hits.length ? `"${who}" matches several people: ${list}. Use an email.` : `There's nobody called "${who}" here. People: ${list}.`);
 }
 
 /** "a, b", ["a", "b"] or [{ id }, { email }] → list of strings, so values read from the API can be sent back as they are. */

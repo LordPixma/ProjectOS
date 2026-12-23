@@ -5,15 +5,18 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { z, ZodError } from "zod";
 import type { AppEnv, AuthUser } from "../env";
-import type { Column, Doc, FileRecord, Group, Item, Update } from "../../shared/types";
+import type { Automation, Column, Doc, FileRecord, Goal, Group, Item, Update, Widget } from "../../shared/types";
 import { isComputed, isOverdue, valueToText } from "../../shared/columns";
 import { withComputed } from "../../shared/derived";
 import { requireAuth } from "../lib/auth";
 import { track } from "../lib/events";
 import {
-  addColumn, COLUMN_KINDS, createItems, filterItems, findColumn, findGroup, internalApi, makeOptions, myWork, PlainError, updateItem, workspaceSummary,
+  addColumn, COLUMN_KINDS, createItems, filterItems, findColumn, findGroup, internalApi, makeOptions, myWork, PlainError, saveTags, updateItem, workspaceSummary,
   type ApiCall, type Bundle, type Dispatch, type Json, type Person,
 } from "../lib/plain";
+import { actionInput, automationIn, automationOut, conditionInput, triggerInput } from "../lib/plain-rules";
+import { dashboardOut, goalIn, goalOut, widgetData, widgetOut, widgetSettingsIn, type DashboardBundle } from "../lib/plain-dashboards";
+import { WIDGET_SIZE } from "../../shared/widgets";
 import { appOrigin } from "../oauth";
 import { WEBHOOK_EVENTS } from "./automations";
 
@@ -39,6 +42,8 @@ interface Route {
   description?: string;
   query?: Shape;
   body?: Shape;
+  /** Example request body, for endpoints whose fields don't explain themselves. */
+  sample?: unknown;
   /** Example response. Omit for 204 (nothing returned). */
   example?: unknown;
   upload?: boolean;
@@ -133,7 +138,7 @@ const docOut = (origin: string, d: Doc) => ({ id: d.id, title: d.title, content:
 interface HookRow { id: string; url: string; events: string; enabled: number; created_at: number; last_status: number | null; last_delivery_at: number | null }
 const hookOut = (h: HookRow) => ({ id: h.id, url: h.url, events: eventList(h.events), enabled: !!h.enabled, created_at: iso(h.created_at), last_status: h.last_status, last_delivery_at: iso(h.last_delivery_at) });
 
-interface Tree { folders: { id: string; name: string }[]; boards: { id: string; name: string; kind: string; folder_id: string | null; is_template: number; updated_at: number; workspace_id: string }[]; docs: { id: string; title: string; updated_at: number; workspace_id: string }[] }
+interface Tree { folders: { id: string; name: string }[]; boards: { id: string; name: string; kind: string; folder_id: string | null; is_template: number; updated_at: number; workspace_id: string }[]; docs: { id: string; title: string; updated_at: number; workspace_id: string }[]; dashboards: { id: string; name: string; workspace_id: string; board_ids: string[] }[] }
 async function trees(call: ApiCall, workspaceId?: string) {
   const ids = workspaceId ? [workspaceId] : (await call<{ id: string }[]>("GET", "/workspaces")).map((w) => w.id);
   return Promise.all(ids.map((id) => call<Tree>("GET", `/workspaces/${seg(id)}/tree`)));
@@ -161,6 +166,77 @@ const content = z.string().max(1_000_000).describe("Markdown");
 const hookUrl = z.url({ protocol: /^https$/ }).describe("Must start with https://");
 const hookEvents = z.array(z.enum(["*", ...WEBHOOK_EVENTS])).min(1).describe("`*` means every event");
 
+const ruleFields = {
+  name: z.string().trim().min(1).max(300),
+  enabled: z.boolean(),
+  trigger: triggerInput.describe("What starts it. See Automations"),
+  conditions: z.array(conditionInput).max(20).describe("All must hold. See Automations"),
+  actions: z.array(actionInput).min(1).max(10).describe("Run in order. See Automations"),
+};
+const day = z.iso.date();
+const goalFields = {
+  title: z.string().trim().min(1).max(300),
+  description: z.string().max(5000).nullable().optional(),
+  parent_id: ref.nullable().optional().describe("Goal this one counts towards"),
+  owner: ref.nullable().optional().describe("Name, email, id or `me`"),
+  due_date: day.nullable().optional(),
+  status: z.enum(["on_track", "at_risk", "off_track", "done"]).optional(),
+  measure: z.enum(["percent", "number", "achieved", "board_items"]).optional().describe("How progress is counted. `board_items` uses the share of a board's items that are done"),
+  current: z.number().optional().describe("For `percent` and `number`. Send this to report progress"),
+  start: z.number().optional().describe("For `number`. Starts at 0 if left out"),
+  target: z.number().optional().describe("For `number`"),
+  unit: z.string().max(40).optional().describe("For `number`, such as `£` or `users`"),
+  achieved: z.boolean().optional().describe("For `achieved`"),
+  board_id: ref.optional().describe("For `board_items`"),
+  status_column: ref.optional().describe("For `board_items`. Title or id, by default the first status column"),
+};
+const widgetSettings = z.strictObject({
+  board_ids: z.array(ref).max(50).nullable().optional(),
+  column: ref.nullable().optional(),
+  calc: z.enum(["count", "sum", "avg", "min", "max"]).optional(),
+  group_by: ref.optional(),
+  chart: z.enum(["bar", "pie", "donut", "line"]).optional(),
+  filters: z.array(conditionInput).max(20).optional(),
+  show: z.enum(["both", "overdue", "upcoming"]).optional(),
+  days: z.number().int().min(1).max(365).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+  text: z.string().max(20_000).optional(),
+  goal_id: ref.optional(),
+  date: day.optional(),
+}).describe("Depends on `type`. See Dashboard widgets");
+const box = {
+  x: z.number().int().min(0).max(11).optional().describe("Column, counted from 0"),
+  y: z.number().int().min(0).max(1000).optional().describe("Row. New widgets go below the others"),
+  width: z.number().int().min(1).max(12).optional().describe("In columns"),
+  height: z.number().int().min(1).max(12).optional().describe("In rows"),
+};
+const fitsGrid = (x: number, w: number) => { if (x + w > 12) throw new PlainError("x plus width can't be more than 12."); };
+
+const loadRule = async (x: Pick<Ctx<unknown, unknown>, "id" | "call" | "loadBoard">) => {
+  const a = await x.call<Automation>("GET", `/automations/${x.id()}`);
+  return { a, b: await x.loadBoard(a.board_id) };
+};
+const peopleIn = async (call: ApiCall, workspaceId: string) => (await call<{ members: Person[] }>("GET", `/workspaces/${seg(workspaceId)}/members`)).members;
+const loadDashboard = (x: Pick<Ctx<unknown, unknown>, "id" | "call">) => x.call<DashboardBundle>("GET", `/dashboards/${x.id()}`);
+async function checkBoards(call: ApiCall, workspaceId: string, ids: string[] | undefined) {
+  if (!ids?.length) return;
+  const [t] = await trees(call, workspaceId);
+  const off = ids.find((id) => !t.boards.some((b) => b.id === id));
+  if (off) throw new PlainError(`board_ids: there's no board ${off} in this workspace.`);
+}
+function findWidget(d: DashboardBundle, id: string) {
+  const w = d.widgets.find((x) => x.id === id);
+  if (!w) throw new PlainError("Widget not found", 404);
+  return w;
+}
+async function findGoalIn(call: ApiCall, workspaceId: string, id: string) {
+  if (!(await call<Goal[]>("GET", `/workspaces/${seg(workspaceId)}/goals`)).some((g) => g.id === id)) throw new PlainError("settings.goal_id: there's no such goal in this workspace.");
+}
+async function loadGoal(x: Pick<Ctx<unknown, unknown>, "id" | "call">) {
+  const g = await x.call<Goal>("GET", `/goals/${x.id()}`);
+  return { g, people: await peopleIn(x.call, g.workspace_id) };
+}
+
 function page<T>(rows: T[], q: { limit: number; offset: number }) {
   const data = rows.slice(q.offset, q.offset + q.limit);
   return { data, total: rows.length, next_offset: q.offset + data.length < rows.length ? q.offset + data.length : null };
@@ -183,7 +259,17 @@ const exBoard = { id: "b_7Qm2", name: "Website relaunch", description: null, wor
 const exComment = { id: "up_5Tr1", item_id: "i_4kX9", reply_to: null, author_id: "u_81", text: "First draft is ready for review.", pinned: false, created_at: T, edited_at: null };
 const exFile = { id: "file_9Yb3", name: "brief.pdf", size: 48213, type: "application/pdf", uploaded_by: "u_81", created_at: T, download_url: `${URL0}/api/v1/files/file_9Yb3` };
 const exDoc = { id: "doc_2Hn6", title: "Launch plan", content: "# Launch plan\n…", workspace_id: "ws_3Lp0", created_at: T, updated_at: T, url: `${URL0}/docs/doc_2Hn6` };
-const exHook = { id: "wh_6Vc4", url: "https://example.com/hooks/daywin", events: ["item.created", "column.changed"], enabled: true, created_at: T, last_status: 200, last_delivery_at: T };
+const exHook = { id: "wh_6Vc4", url: "https://example.com/hooks/projectos", events: ["item.created", "column.changed"], enabled: true, created_at: T, last_status: 200, last_delivery_at: T };
+const exRule = {
+  id: "au_3Fj8", board_id: "b_7Qm2", name: "Tell the owner when work gets stuck", enabled: true,
+  trigger: { type: "status_changed", column: "Status", to: "Stuck" },
+  conditions: [{ column: "Priority", op: "is", value: "High" }],
+  actions: [{ type: "notify", people_column: "Owner", text: "{item.name} is stuck" }],
+  run_count: 12, last_run_at: T, created_at: T,
+};
+const exWidget = { id: "w_8Kd2", type: "chart", title: "Hours by status", x: 0, y: 0, width: 6, height: 4, settings: { board_ids: [], column: "Estimate", calc: "sum", filters: [{ column: "Owner", op: "not_empty" }], group_by: "Status", chart: "bar" } };
+const exDashboard = { id: "d_5Gh1", name: "Studio overview", workspace_id: "ws_3Lp0", boards: [{ id: "b_7Qm2", name: "Website relaunch" }], widgets: [exWidget], created_at: T, url: `${URL0}/dashboards/d_5Gh1` };
+const exGoal = { id: "goal_1Vn7", workspace_id: "ws_3Lp0", parent_id: null, title: "Win 20 new clients", description: null, owner: { id: "u_81", name: "Maya Patel" }, due_date: "2026-06-30", status: "on_track", progress: 45, measure: "number", start: 0, target: 20, current: 9, unit: "clients", created_at: T, updated_at: T, url: `${URL0}/goals` };
 const paged = (row: unknown) => ({ data: [row], total: 1, next_offset: null });
 
 // ---- Endpoints -----------------------------------------------------------------
@@ -480,6 +566,150 @@ const routes: Route[] = [
     },
   }),
 
+  route({
+    method: "GET", path: "/boards/{id}/automations", tag: "Automations", summary: "List a board's automations", example: { data: [exRule] },
+    handler: async ({ call, id, c, loadBoard }) => {
+      const [rows, b] = await Promise.all([call<Automation[]>("GET", `/boards/${id()}/automations`), loadBoard(c.req.param("id")!)]);
+      return { data: rows.map((a) => automationOut(b, a)) };
+    },
+  }),
+  route({
+    method: "POST", path: "/boards/{id}/automations", tag: "Automations", summary: "Create an automation",
+    body: { ...ruleFields, enabled: ruleFields.enabled.default(true), conditions: ruleFields.conditions.default([]) },
+    sample: { name: exRule.name, trigger: exRule.trigger, conditions: exRule.conditions, actions: exRule.actions },
+    example: { ...exRule, run_count: 0, last_run_at: null },
+    handler: async ({ call, id, c, body, loadBoard, me }) => {
+      const b = await loadBoard(c.req.param("id")!), tags = new Set<Column>();
+      const rule = automationIn(b, body, me, tags);
+      await saveTags(call, b, tags);
+      return automationOut(b, await call<Automation>("POST", `/boards/${id()}/automations`, { name: body.name, enabled: body.enabled, ...rule }));
+    },
+  }),
+  route({ method: "GET", path: "/automations/{id}", tag: "Automations", summary: "Get an automation", example: exRule, handler: async (x) => { const { a, b } = await loadRule(x); return automationOut(b, a); } }),
+  route({
+    method: "PATCH", path: "/automations/{id}", tag: "Automations", summary: "Update an automation", description: "Send `enabled` on its own to switch it on or off. `trigger`, `conditions` and `actions` each replace what was there.",
+    body: { name: ruleFields.name.optional(), enabled: ruleFields.enabled.optional(), trigger: ruleFields.trigger.optional(), conditions: ruleFields.conditions.optional(), actions: ruleFields.actions.optional() },
+    sample: { enabled: false }, example: { ...exRule, enabled: false },
+    handler: async (x) => {
+      const { a, b } = await loadRule(x), tags = new Set<Column>();
+      const rule = automationIn(b, x.body, x.me, tags, a);
+      await saveTags(x.call, b, tags);
+      return automationOut(b, await x.call<Automation>("PATCH", `/automations/${x.id()}`, { name: x.body.name, enabled: x.body.enabled, ...rule }));
+    },
+  }),
+  route({ method: "DELETE", path: "/automations/{id}", tag: "Automations", summary: "Delete an automation", description: "Permanent. Its run history goes too.", handler: async ({ call, id }) => void (await call("DELETE", `/automations/${id()}`)) }),
+  route({
+    method: "POST", path: "/automations/{id}/run", tag: "Automations", summary: "Run an automation now", description: "Runs the actions for real, without checking the trigger or conditions, even if the automation is off. Check the result under List automation runs.",
+    body: { item_id: ref.optional().describe("Item to run it on. Needed unless it's a recurring automation") }, sample: { item_id: "i_4kX9" }, example: { run_id: "run_7Pz4" },
+    handler: async ({ call, id, body }) => {
+      const a = await call<Automation>("GET", `/automations/${id()}`);
+      if (!body.item_id && a.trigger.type !== "recurring") throw new PlainError("Send the item_id to run this on.");
+      return { run_id: (await call<{ runId: string }>("POST", `/automations/${id()}/run`, { itemId: body.item_id })).runId };
+    },
+  }),
+  route({
+    method: "GET", path: "/boards/{id}/automation-runs", tag: "Automations", summary: "List automation runs", description: "Newest first, 100 at a time. `status` is queued, running, success, failed or skipped, and `detail` says why one failed.",
+    query: { automation_id: ref.optional(), before: z.iso.datetime({ offset: true }).optional().describe("Only runs started before this time. Pass the last run's `started_at` to get the next page") },
+    example: { data: [{ id: "run_7Pz4", automation: { id: "au_3Fj8", name: exRule.name }, item: { id: "i_4kX9", name: "Draft homepage copy" }, status: "success", detail: null, started_at: T, finished_at: T }] },
+    handler: async ({ call, id, query }) => {
+      const q = new URLSearchParams({ ...(query.automation_id ? { automation: query.automation_id } : {}), ...(query.before ? { before: String(Date.parse(query.before)) } : {}) });
+      const rows = await call<{ id: string; automation_id: string; automation_name: string; item_id: string | null; item_name: string | null; status: string; detail: string | null; created_at: number; finished_at: number | null }[]>("GET", `/boards/${id()}/automation-runs?${q}`);
+      return { data: rows.map((r) => ({ id: r.id, automation: { id: r.automation_id, name: r.automation_name }, item: r.item_id ? { id: r.item_id, name: r.item_name } : null, status: r.status, detail: r.detail, started_at: iso(r.created_at), finished_at: iso(r.finished_at) })) };
+    },
+  }),
+
+  route({
+    method: "GET", path: "/dashboards", tag: "Dashboards", summary: "List dashboards", query: { workspace_id: ref.optional(), ...paging },
+    example: paged({ id: "d_5Gh1", name: "Studio overview", workspace_id: "ws_3Lp0", url: exDashboard.url }),
+    handler: async ({ call, query, origin }) => page((await trees(call, query.workspace_id)).flatMap((t) => t.dashboards.map((d) => ({ id: d.id, name: d.name, workspace_id: d.workspace_id, url: `${origin}/dashboards/${d.id}` }))), query),
+  }),
+  route({
+    method: "POST", path: "/dashboards", tag: "Dashboards", summary: "Create a dashboard", description: "Starts empty. Add widgets with Add a widget.",
+    body: { workspace_id: ref, name: z.string().trim().min(1).max(200), board_ids: z.array(ref).max(50).default([]).describe("Boards its widgets draw from") },
+    sample: { workspace_id: "ws_3Lp0", name: "Studio overview", board_ids: ["b_7Qm2"] }, example: { ...exDashboard, widgets: [] },
+    handler: async ({ call, body, origin }) => {
+      await checkBoards(call, body.workspace_id, body.board_ids);
+      const { id } = await call<{ id: string }>("POST", "/dashboards", { workspaceId: body.workspace_id, name: body.name, boardIds: body.board_ids });
+      return dashboardOut(origin, await call<DashboardBundle>("GET", `/dashboards/${id}`));
+    },
+  }),
+  route({ method: "GET", path: "/dashboards/{id}", tag: "Dashboards", summary: "Get a dashboard", description: "Its boards and how each widget is set up. Boards you can't see are left out.", example: exDashboard, handler: async (x) => dashboardOut(x.origin, await loadDashboard(x)) }),
+  route({
+    method: "GET", path: "/dashboards/{id}/data", tag: "Dashboards", summary: "Get the numbers on a dashboard", description: "What each widget shows right now, for the boards you can see. `result` depends on the widget's type and is `null` when the widget isn't fully set up. Days are counted in UTC.",
+    example: { data: [{ widget_id: "w_8Kd2", type: "chart", title: "Hours by status", result: { points: [{ label: "Working on it", value: 34, items: 6 }, { label: "Done", value: 21.5, items: 4 }] } }] },
+    handler: async (x) => {
+      const d = await loadDashboard(x);
+      const goals = d.widgets.some((w) => w.type === "goal") ? await x.call<Goal[]>("GET", `/workspaces/${seg(d.dashboard.workspace_id)}/goals`) : [];
+      return { data: d.widgets.map((w) => ({ widget_id: w.id, type: w.type, title: w.title, result: widgetData(x.origin, d, w, x.me, goals) })) };
+    },
+  }),
+  route({
+    method: "PATCH", path: "/dashboards/{id}", tag: "Dashboards", summary: "Update a dashboard", body: { name: z.string().trim().min(1).max(200).optional(), board_ids: z.array(ref).max(50).optional().describe("Replaces the list of boards") },
+    sample: { name: "Studio overview" }, example: exDashboard,
+    handler: async (x) => {
+      const d = await loadDashboard(x);
+      // boards the caller can't see stay connected
+      const hidden = d.dashboard.board_ids.filter((b) => !d.boards.some((v) => v.id === b));
+      await checkBoards(x.call, d.dashboard.workspace_id, x.body.board_ids?.filter((b) => !hidden.includes(b)));
+      await x.call("PATCH", `/dashboards/${x.id()}`, { name: x.body.name, boardIds: x.body.board_ids && [...new Set([...x.body.board_ids, ...hidden])] });
+      return dashboardOut(x.origin, await loadDashboard(x));
+    },
+  }),
+  route({ method: "DELETE", path: "/dashboards/{id}", tag: "Dashboards", summary: "Delete a dashboard", description: "Permanent. Its boards aren't affected.", handler: async ({ call, id }) => void (await call("DELETE", `/dashboards/${id()}`)) }),
+  route({
+    method: "POST", path: "/dashboards/{id}/widgets", tag: "Dashboards", summary: "Add a widget",
+    body: { type: z.enum(["number", "chart", "battery", "workload", "list", "goal", "countdown", "text"]), title: z.string().trim().min(1).max(200), settings: widgetSettings.default({}), ...box },
+    sample: { type: "chart", title: "Hours by status", settings: { column: "Estimate", calc: "sum", group_by: "Status" } }, example: exWidget,
+    handler: async (x) => {
+      const d = await loadDashboard(x), b = x.body, size = WIDGET_SIZE[b.type];
+      const w = b.width ?? size.w;
+      fitsGrid(b.x ?? 0, w);
+      const settings = widgetSettingsIn(d, b.type, b.settings, x.me);
+      if (b.settings.goal_id) await findGoalIn(x.call, d.dashboard.workspace_id, b.settings.goal_id);
+      return widgetOut(d, await x.call<Widget>("POST", `/dashboards/${x.id()}/widgets`, { type: b.type, title: b.title, settings, x: b.x, y: b.y, w, h: b.height ?? size.h }));
+    },
+  }),
+  route({
+    method: "PATCH", path: "/dashboards/{id}/widgets/{widget_id}", tag: "Dashboards", summary: "Update a widget", description: "Only the settings you send change. `filters` replaces the whole list.",
+    body: { title: z.string().trim().min(1).max(200).optional(), settings: widgetSettings.optional(), ...box },
+    sample: { settings: { chart: "donut" } }, example: { ...exWidget, settings: { ...exWidget.settings, chart: "donut" } },
+    handler: async (x) => {
+      const d = await loadDashboard(x), b = x.body, w = findWidget(d, x.c.req.param("widget_id")!);
+      fitsGrid(b.x ?? w.x, b.width ?? w.w);
+      const settings = b.settings && widgetSettingsIn(d, w.type, b.settings, x.me, w.settings);
+      if (b.settings?.goal_id) await findGoalIn(x.call, d.dashboard.workspace_id, b.settings.goal_id);
+      return widgetOut(d, await x.call<Widget>("PATCH", `/widgets/${seg(w.id)}`, { title: b.title, settings, x: b.x, y: b.y, w: b.width, h: b.height }));
+    },
+  }),
+  route({ method: "DELETE", path: "/dashboards/{id}/widgets/{widget_id}", tag: "Dashboards", summary: "Delete a widget", handler: async (x) => void (await x.call("DELETE", `/widgets/${seg(findWidget(await loadDashboard(x), x.c.req.param("widget_id")!).id)}`)) }),
+
+  route({
+    method: "GET", path: "/workspaces/{id}/goals", tag: "Goals", summary: "List goals", description: "Oldest first. A goal with others under it takes its `progress` from their average. The fields after `measure` depend on it: `start`, `target`, `current` and `unit` for a number, `current` for a percent, `achieved`, or `board_id` and `status_column`.", example: { data: [exGoal] },
+    handler: async ({ call, id, c, origin }) => {
+      const [goals, people] = await Promise.all([call<Goal[]>("GET", `/workspaces/${id()}/goals`), peopleIn(call, c.req.param("id")!)]);
+      return { data: goals.map((g) => goalOut(origin, g, people)) };
+    },
+  }),
+  route({
+    method: "POST", path: "/workspaces/{id}/goals", tag: "Goals", summary: "Create a goal", description: "Counts a percentage unless you choose another `measure`.",
+    body: goalFields, sample: { title: "Win 20 new clients", owner: "maya@example.com", due_date: "2026-06-30", measure: "number", target: 20, unit: "clients" }, example: { ...exGoal, progress: 0, current: 0 },
+    handler: async ({ call, id, c, body, loadBoard, me, origin }) => {
+      const people = await peopleIn(call, c.req.param("id")!);
+      const { id: goalId } = await call<{ id: string }>("POST", `/workspaces/${id()}/goals`, await goalIn(call, loadBoard, body, people, me));
+      return goalOut(origin, await call<Goal>("GET", `/goals/${goalId}`), people);
+    },
+  }),
+  route({ method: "GET", path: "/goals/{id}", tag: "Goals", summary: "Get a goal", example: exGoal, handler: async (x) => { const { g, people } = await loadGoal(x); return goalOut(x.origin, g, people); } }),
+  route({
+    method: "PATCH", path: "/goals/{id}", tag: "Goals", summary: "Update a goal", body: { ...goalFields, title: goalFields.title.optional() }, sample: { current: 9, status: "on_track" }, example: exGoal,
+    handler: async (x) => {
+      const { g, people } = await loadGoal(x);
+      await x.call("PATCH", `/goals/${x.id()}`, await goalIn(x.call, x.loadBoard, x.body, people, x.me, g));
+      return goalOut(x.origin, await x.call<Goal>("GET", `/goals/${x.id()}`), people);
+    },
+  }),
+  route({ method: "DELETE", path: "/goals/{id}", tag: "Goals", summary: "Delete a goal", description: "**Permanently deletes the goals under it too.**", handler: async ({ call, id }) => void (await call("DELETE", `/goals/${id()}`)) }),
+
   route({ method: "GET", path: "/boards/{id}/webhooks", tag: "Webhooks", summary: "List a board's webhooks", description: "Webhook endpoints are for board owners only.", example: { data: [exHook] }, handler: async ({ call, id }) => ({ data: (await call<HookRow[]>("GET", `/boards/${id()}/webhooks`)).map(hookOut) }) }),
   route({
     method: "POST", path: "/boards/{id}/webhooks", tag: "Webhooks", summary: "Create a webhook", description: "`secret` signs every delivery. It's only shown here, so store it.",
@@ -501,7 +731,7 @@ const toSchema = (shape: Shape, io: "input" | "output") => {
   const { $schema: _, ...s } = z.toJSONSchema(z.strictObject(shape), { io, unrepresentable: "any" }) as JsonSchema;
   return s;
 };
-const statusOf = (r: Route) => (!r.example && !r.download ? 204 : r.method === "POST" && !/\/(restore|archive|test)$/.test(r.path) ? 201 : r.path.endsWith("/test") ? 202 : 200);
+const statusOf = (r: Route) => (!r.example && !r.download ? 204 : r.method === "POST" && !/\/(restore|archive|test|run)$/.test(r.path) ? 201 : /\/(test|run)$/.test(r.path) ? 202 : 200);
 
 function openapi(origin: string) {
   const paths: Record<string, Record<string, unknown>> = {};
@@ -518,7 +748,7 @@ function openapi(origin: string) {
         ...Object.entries(q?.properties ?? {}).map(([k, { description, ...schema }]) => ({ name: k, in: "query", required: !(r.query![k] as z.ZodType).safeParse(undefined).success, description, schema })),
         ...(r.query && "updated_since" in r.query ? [{ name: "where", in: "query", required: false, style: "deepObject", explode: true, description: "Exact column values, as `where[Column title]=value`", schema: { type: "object", additionalProperties: { type: "string" } } }] : []),
       ],
-      ...(r.body ? { requestBody: { required: true, content: { "application/json": { schema: toSchema(r.body, "input") } } } } : {}),
+      ...(r.body ? { requestBody: { required: true, content: { "application/json": { schema: toSchema(r.body, "input"), ...(r.sample ? { example: r.sample } : {}) } } } } : {}),
       ...(r.upload ? { requestBody: { required: true, content: { "multipart/form-data": { schema: { type: "object", required: ["file"], properties: { file: { type: "string", format: "binary" } } } } } } } : {}),
       responses: {
         [status]: {
@@ -532,7 +762,7 @@ function openapi(origin: string) {
   }
   return {
     openapi: "3.1.0",
-    info: { title: "Daywin API", version: "1", description: `Reference: ${origin}/developers` },
+    info: { title: "ProjectOS API", version: "1", description: `Reference: ${origin}/developers` },
     servers: [{ url: `${origin}/api/v1` }],
     security: [{ token: [] }],
     tags: [...new Set(routes.map((r) => r.tag))].map((name) => ({ name })),
@@ -563,7 +793,7 @@ export function apiV1(dispatcher: (c: Context<AppEnv>) => Dispatch) {
       return fail(c, 400, `${i.path.length ? `${i.path.join(".")}: ` : ""}${i.message}`);
     }
     console.error("api v1 failed", c.req.method, c.req.path, err);
-    return fail(c, 500, "Something went wrong in Daywin. Try again.");
+    return fail(c, 500, "Something went wrong in ProjectOS. Try again.");
   });
 
   // Tokens only, never cookies, so allowing any website's scripts to call this is safe

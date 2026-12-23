@@ -1918,7 +1918,7 @@ export default function AutomationsPanel({ onClose }: { onClose: () => void }) {
                     title="Automate the busywork"
                     action={!readOnly && <button className="btn-outline" onClick={() => setTab("recipes")}>Browse recipes</button>}
                   >
-                    Let Daywin move items, notify teammates, fill columns with AI and more — whenever something happens on this board.
+                    Let ProjectOS move items, notify teammates, fill columns with AI and more — whenever something happens on this board.
                   </EmptyState>
                 )}
                 {list?.map((a) => (

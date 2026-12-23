@@ -145,13 +145,13 @@ function Connections() {
   useEffect(() => void load(), []);
   if (!data) return <Spinner />;
   const disconnect = async (a: ConnectedApp) => {
-    if (!(await confirmDialog(`Disconnect “${a.name}”? It loses access to your Daywin account.`, { danger: true, ok: "Disconnect" }))) return;
+    if (!(await confirmDialog(`Disconnect “${a.name}”? It loses access to your ProjectOS account.`, { danger: true, ok: "Disconnect" }))) return;
     await api.del(`/auth/connections/${a.id}`).catch(toastError);
     load();
   };
   return (
     <div className="space-y-5">
-      <p className="text-sm text-fg-2">Add Daywin to Claude as a custom connector, then ask Claude to look things up, create items or update your boards. It can only see and do what you can.</p>
+      <p className="text-sm text-fg-2">Add ProjectOS to Claude as a custom connector, then ask Claude to look things up, create items or update your boards. It can only see and do what you can.</p>
       <div className="card p-4 sm:p-5 space-y-4">
         <div>
           <span className="label">Connector address</span>
@@ -162,7 +162,7 @@ function Connections() {
         </div>
         <ol className="list-decimal pl-5 text-sm text-fg-2 space-y-1.5">
           <li>In Claude, open <span className="text-fg">Settings → Connectors</span> and choose <span className="text-fg">Add custom connector</span>.</li>
-          <li>Name it Daywin, paste the address above and add it.</li>
+          <li>Name it ProjectOS, paste the address above and add it.</li>
           <li>Choose <span className="text-fg">Connect</span>, then pick read and edit, or read only.</li>
         </ol>
       </div>

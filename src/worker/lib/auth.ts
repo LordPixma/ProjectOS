@@ -179,7 +179,7 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
 
 /** For account security settings: a leaked API token must not be able to mint tokens or approve apps that outlive it. */
 export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.req.header("Authorization") || internalUsers.has(c.req.raw)) throw new HTTPException(403, { message: "API tokens can't be used here. Sign in to Daywin instead" });
+  if (c.req.header("Authorization") || internalUsers.has(c.req.raw)) throw new HTTPException(403, { message: "API tokens can't be used here. Sign in to ProjectOS instead" });
   return requireAuth(c, next);
 };
 

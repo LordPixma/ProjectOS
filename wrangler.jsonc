@@ -1,5 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
+  // The Worker and its resources keep the app's first name, Daywin: renaming a Worker creates a new, empty one.
   "name": "daywin",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-01",
@@ -20,7 +21,7 @@
   "observability": { "enabled": true },
 
   "vars": {
-    "APP_NAME": "Daywin",
+    "APP_NAME": "ProjectOS",
     "APP_URL": "https://projects.odekunle.com",
     "EMAIL_FROM": "notifications@odekunle.com",
     "AI_TEXT_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",

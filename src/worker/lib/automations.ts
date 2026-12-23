@@ -183,14 +183,14 @@ export async function executeAction(env: Env, ctx: Waiter, a: Automation, action
       const uids = await people();
       if (!uids.length) break;
       const emails = (await all<{ email: string }>(env.DB, `SELECT email FROM users WHERE id IN (${qs(uids.length)})`, ...uids)).map((u) => u.email);
-      await sendEmail(env, emails, `${board?.name ?? "Daywin"}: ${item?.name ?? a.name}`, tpl(action.text, "Automation “{board.name}” ran on {item.name}"), item ? `/boards/${a.board_id}?item=${item.id}` : `/boards/${a.board_id}`);
+      await sendEmail(env, emails, `${board?.name ?? "ProjectOS"}: ${item?.name ?? a.name}`, tpl(action.text, "Automation “{board.name}” ran on {item.name}"), item ? `/boards/${a.board_id}?item=${item.id}` : `/boards/${a.board_id}`);
       break;
     }
     case "webhook": {
       if (!action.url || !/^https:\/\//.test(action.url)) throw new Error("Webhook URL must be https");
       const res = await fetch(action.url, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "User-Agent": "Daywin-Automations/1.0" },
+        headers: { "Content-Type": "application/json", "User-Agent": "ProjectOS-Automations/1.0" },
         body: JSON.stringify({ automation: { id: a.id, name: a.name }, board: { id: a.board_id, name: board?.name }, item, event: e ?? null }),
       });
       if (!res.ok) throw new Error(`Webhook responded ${res.status}`);

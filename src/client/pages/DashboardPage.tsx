@@ -19,6 +19,7 @@ import {
   BarChart, BatteryBar, Legend, LineChart, NumberTile, PieChart, ProgressRing, aggregate, aggregateStacked, aggregateValue, columnFormatter, isGroupable, isNumeric,
   matchColumn, seriesPalette, useIsDark, type Agg,
 } from "../components/charts";
+import { arr, doneCount, dueItems, isDateColumn, resolveColumn, scopeFor, WIDGET_SIZE, type Scope } from "../../shared/widgets";
 
 // ---------------------------------------------------------------------------------------------
 // Types & constants
@@ -61,15 +62,15 @@ const HEIGHTS = [
   { id: "XL", h: 6 },
 ];
 
-const WIDGET_DEFS: { type: WidgetType; label: string; description: string; icon: ReactNode; tint: string; w: number; h: number }[] = [
-  { type: "chart", label: "Chart", description: "Bar, pie, donut or line chart", icon: <BarChart3 size={16} />, tint: "#579bfc", w: 6, h: 4 },
-  { type: "number", label: "Numbers", description: "Count, sum or average of a column", icon: <Hash size={16} />, tint: "#00c875", w: 3, h: 2 },
-  { type: "battery", label: "Battery", description: "Overall status at a glance", icon: <BatteryMedium size={16} />, tint: "#fdab3d", w: 6, h: 2 },
-  { type: "workload", label: "Workload", description: "Items per person", icon: <Users size={16} />, tint: "#a25ddc", w: 6, h: 4 },
-  { type: "list", label: "Due soon", description: "Overdue & upcoming items", icon: <ListTodo size={16} />, tint: "#df2f4a", w: 6, h: 4 },
-  { type: "goal", label: "Goal", description: "Progress toward a goal", icon: <Target size={16} />, tint: "#ff158a", w: 3, h: 3 },
-  { type: "countdown", label: "Countdown", description: "Days until a date", icon: <Hourglass size={16} />, tint: "#0086c0", w: 3, h: 2 },
-  { type: "text", label: "Text", description: "Markdown notes", icon: <StickyNote size={16} />, tint: "#ffcb00", w: 4, h: 3 },
+const WIDGET_DEFS: { type: WidgetType; label: string; description: string; icon: ReactNode; tint: string }[] = [
+  { type: "chart", label: "Chart", description: "Bar, pie, donut or line chart", icon: <BarChart3 size={16} />, tint: "#579bfc" },
+  { type: "number", label: "Numbers", description: "Count, sum or average of a column", icon: <Hash size={16} />, tint: "#00c875" },
+  { type: "battery", label: "Battery", description: "Overall status at a glance", icon: <BatteryMedium size={16} />, tint: "#fdab3d" },
+  { type: "workload", label: "Workload", description: "Items per person", icon: <Users size={16} />, tint: "#a25ddc" },
+  { type: "list", label: "Due soon", description: "Overdue & upcoming items", icon: <ListTodo size={16} />, tint: "#df2f4a" },
+  { type: "goal", label: "Goal", description: "Progress toward a goal", icon: <Target size={16} />, tint: "#ff158a" },
+  { type: "countdown", label: "Countdown", description: "Days until a date", icon: <Hourglass size={16} />, tint: "#0086c0" },
+  { type: "text", label: "Text", description: "Markdown notes", icon: <StickyNote size={16} />, tint: "#ffcb00" },
 ];
 const DEF = Object.fromEntries(WIDGET_DEFS.map((d) => [d.type, d])) as Record<WidgetType, (typeof WIDGET_DEFS)[number]>;
 
@@ -170,67 +171,6 @@ function columnOptions(columns: Column[], pred: (c: Column) => boolean) {
     seen.add(k);
     return true;
   });
-}
-
-/** Find a widget's configured column within the scope (by id, else by remembered title). */
-function resolveColumn(id: unknown, title: unknown, scope: Column[], all: Column[], pred: (c: Column) => boolean): Column | undefined {
-  if (typeof id === "string" && id) {
-    const exact = scope.find((c) => c.id === id && pred(c));
-    if (exact) return exact;
-    const rep = all.find((c) => c.id === id);
-    const t = rep?.title ?? (typeof title === "string" ? title : "");
-    if (t) return scope.find((c) => norm(c.title) === norm(t) && pred(c) && (!rep || c.type === rep.type));
-  }
-  return undefined;
-}
-
-function arr(v: unknown): string[] {
-  return Array.isArray(v) ? v.map(String) : v === undefined || v === null || v === "" ? [] : [String(v)];
-}
-
-function remapRule(rule: FilterRule, rep: Column, col: Column): FilterRule {
-  if (rep.id === col.id) return rule;
-  const map = (ids: string[], from: { id: string; label: string }[], to: { id: string; label: string }[]) =>
-    ids.map((id) => {
-      const l = from.find((x) => x.id === id);
-      return (l && to.find((x) => norm(x.label) === norm(l.label))?.id) ?? "__none__";
-    });
-  let value = rule.value;
-  if (col.type === "status") value = map(arr(rule.value), rep.settings.labels ?? [], col.settings.labels ?? []);
-  if (col.type === "dropdown" || col.type === "tags") value = map(arr(rule.value), rep.settings.options ?? [], col.settings.options ?? []);
-  return { ...rule, columnId: col.id, value };
-}
-
-interface Scope {
-  boardIds: ID[];
-  columns: Column[];
-  items: Item[];
-}
-
-function scopeFor(w: Widget, data: DashData, meId: string | undefined, vctx: ValueContext): Scope {
-  const connected = data.dashboard.board_ids;
-  const chosen = (w.settings.boardIds ?? []).filter((b) => connected.includes(b));
-  const boardIds = chosen.length ? chosen : connected;
-  const columns = data.columns.filter((c) => boardIds.includes(c.board_id) && !c.is_subitem);
-  let items = data.items.filter((i) => boardIds.includes(i.board_id));
-  const rules = (w.settings.filters ?? []).filter((r) => r && r.columnId);
-  if (rules.length) {
-    items = items.filter((it) =>
-      rules.every((r) => {
-        if (r.columnId === "name") return matchRule(r, it, columns, meId, vctx);
-        const rep = data.columns.find((c) => c.id === r.columnId);
-        const col = matchColumn(rep, it.board_id, data.columns);
-        if (!rep || !col) return r.op === "empty" || r.op === "is_not";
-        return matchRule(remapRule(r, rep, col), it, data.columns, meId, vctx);
-      }),
-    );
-  }
-  return { boardIds, columns, items };
-}
-
-/** Is the item marked done by any status column on its board? */
-function isDone(item: Item, columns: Column[]) {
-  return columns.some((c) => c.board_id === item.board_id && c.type === "status" && statusLabel(c, item.vals[c.id])?.done);
 }
 
 /** Persist "unset" as null — the API merges settings shallowly, so undefined would be dropped. */
@@ -375,7 +315,7 @@ export default function DashboardPage() {
     const def = DEF[type];
     const settings: Settings = { ...defaultSettings(type, data), ...(extra.settings ?? {}) };
     try {
-      const w = await api.post<Widget>(`/dashboards/${dash.id}/widgets`, { type, title: extra.title ?? def.label, settings, x: 0, y: 0, w: extra.w ?? def.w, h: extra.h ?? def.h });
+      const w = await api.post<Widget>(`/dashboards/${dash.id}/widgets`, { type, title: extra.title ?? def.label, settings, x: 0, y: 0, w: extra.w ?? WIDGET_SIZE[type].w, h: extra.h ?? WIDGET_SIZE[type].h });
       setWidgets((ws) => [...ws, w]);
       if (type === "goal") loadGoals(dash.workspace_id);
       if (type === "goal" || type === "countdown") setEditing(w.id);
@@ -870,10 +810,7 @@ function BatteryWidget({ env }: { env: WidgetEnv }) {
   const data = useMemo(() => (col ? aggregate(env.scope.items, env.scope.columns, col.id, undefined, "count", { emptyLabel: "Blank" }) : []), [col, env.scope]);
   if (!col) return <SetupHint env={env}>Add a Status column to your boards to see a battery.</SetupHint>;
   const total = env.scope.items.length;
-  const done = env.scope.items.filter((it) => {
-    const c = matchColumn(col, it.board_id, env.scope.columns);
-    return !!(c && statusLabel(c, it.vals[c.id])?.done);
-  }).length;
+  const done = doneCount(env.scope, col);
   const share = total ? Math.round((done / total) * 100) : 0;
   return (
     <div className="h-full flex flex-col justify-center gap-3 min-h-0">
@@ -946,29 +883,13 @@ function WorkloadWidget({ env }: { env: WidgetEnv }) {
 function ListWidget({ env }: { env: WidgetEnv }) {
   const nav = useNavigate();
   const s = env.widget.settings;
-  const isDate = (c: Column) => c.type === "date" || c.type === "timeline";
-  const rep = resolveColumn(s.columnId, s.columnTitle, env.scope.columns, env.data.columns, isDate);
+  const rep = resolveColumn(s.columnId, s.columnTitle, env.scope.columns, env.data.columns, isDateColumn);
   const mode = (s.listMode as ListMode | undefined) ?? "both";
   const days = Number(s.days ?? 7) || 7;
   const limit = Number(s.limit ?? 20) || 20;
   const today = todayISO();
   const horizon = toISO(new Date(Date.now() + days * 86400000));
-  const rows = useMemo(() => {
-    const out: { item: Item; date: string; overdue: boolean }[] = [];
-    for (const it of env.scope.items) {
-      const col = rep ? matchColumn(rep, it.board_id, env.scope.columns) : env.scope.columns.find((c) => c.board_id === it.board_id && isDate(c));
-      if (!col) continue;
-      const v = it.vals[col.id];
-      const d = col.type === "timeline" ? (v as { to?: string } | null)?.to : (v as { date?: string } | null)?.date;
-      if (!d || isDone(it, env.scope.columns)) continue;
-      const overdue = d < today;
-      if (overdue && mode === "upcoming") continue;
-      if (!overdue && (mode === "overdue" || d > horizon)) continue;
-      out.push({ item: it, date: d, overdue });
-    }
-    return out.sort((a, b) => a.date.localeCompare(b.date));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [env.scope, rep, mode, today, horizon]);
+  const rows = useMemo(() => dueItems(env.scope, rep, mode, today, horizon), [env.scope, rep, mode, today, horizon]);
   if (!rows.length) return <Hint>🎉 Nothing {mode === "overdue" ? "overdue" : mode === "upcoming" ? `due in the next ${days} days` : "overdue or due soon"}.</Hint>;
   const overdueCount = rows.filter((r) => r.overdue).length;
   return (

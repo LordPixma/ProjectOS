@@ -141,7 +141,7 @@ export default function DocPage() {
   }, [id]);
 
   useEffect(() => {
-    if (doc) document.title = `${title || "Untitled doc"} · Daywin`;
+    if (doc) document.title = `${title || "Untitled doc"} · ProjectOS`;
   }, [doc, title]);
 
   // refresh "x min ago"

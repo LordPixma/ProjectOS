@@ -22,7 +22,7 @@ r.use("*", async (c, next) => {
   await next();
 });
 
-const SYSTEM = "You are Daywin AI, a concise assistant inside a work-management app (boards, groups, items, columns). Be practical and brief.";
+const SYSTEM = "You are ProjectOS AI, a concise assistant inside a work-management app (boards, groups, items, columns). Be practical and brief.";
 
 r.post("/summarize-item", async (c) => {
   const { itemId } = z.object({ itemId: z.string() }).parse(await c.req.json());

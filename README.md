@@ -1,6 +1,8 @@
-# Daywin
+# ProjectOS
 
-Daywin is a work-management platform in the style of monday.com and ClickUp. It is built to run entirely on Cloudflare: the Worker serves the API and the React app, and everything else runs on Cloudflare's own services.
+ProjectOS is a work-management platform in the style of monday.com and ClickUp. It is built to run entirely on Cloudflare: the Worker serves the API and the React app, and everything else runs on Cloudflare's own services.
+
+The app was first called Daywin. The Worker, database, bucket, queues and search index keep that name, as do the `daywin:read` and `daywin:write` connector permissions and the `dw_` token prefix, because renaming them would lose data or cut off existing connections.
 
 - **Boards:** typed columns, groups and subitems.
 - **Views:** eight kinds, from tables and kanbans to timelines and workload.
@@ -149,16 +151,16 @@ src/client/            React 19 SPA: pages/, views/ (8 board views), components/
 
 ## Claude connector (MCP)
 
-The Worker is also a remote MCP server at `/mcp`, so Daywin can be added to Claude (or any MCP client) as a custom connector:
+The Worker is also a remote MCP server at `/mcp`, so ProjectOS can be added to Claude (or any MCP client) as a custom connector:
 
 1. In Claude, open **Settings → Connectors → Add custom connector** and enter `https://<your domain>/mcp`.
-2. Choose **Connect**, sign in to Daywin and pick **Read and edit** or **Read only**.
+2. Choose **Connect**, sign in to ProjectOS and pick **Read and edit** or **Read only**.
 
 Sign-in is OAuth 2.1 with PKCE and client registration (`@cloudflare/workers-oauth-provider`, tokens hashed in KV). There are 8 read tools and 9 write tools in `src/worker/mcp.ts`. Each one calls the app's own API as the connected user, so permissions, automations and realtime apply as usual. Connected apps are listed under **Account → Connect to Claude**, where they can be disconnected; a password change disconnects them all. `APP_URL` must match the address people use, because tokens are bound to it (for local testing set `APP_URL=http://localhost:5173` in `.dev.vars`).
 
 ## Public API
 
-The REST API lives at `/api/v1`, with a reference at `/developers` and an OpenAPI 3.1 file at `/api/v1/openapi.json`. It covers workspaces, boards, groups, columns, items, comments, files, docs, search and webhooks. Create a token under **Account → API tokens** (read-only or read and edit, with an optional expiry):
+The REST API lives at `/api/v1`, with a reference at `/developers` and an OpenAPI 3.1 file at `/api/v1/openapi.json`. It covers workspaces, boards, groups, columns, items, comments, files, docs, search, automations, dashboards, goals and webhooks. `GET /dashboards/{id}/data` returns the numbers each widget shows, from the same code the app uses (`src/shared/aggregate.ts` and `src/shared/widgets.ts`). Create a token under **Account → API tokens** (read-only or read and edit, with an optional expiry):
 
 ```bash
 curl "https://<your-app>/api/v1/boards/<boardId>/items?where[Status]=Stuck" -H "Authorization: Bearer dw_…"
@@ -166,4 +168,4 @@ curl "https://<your-app>/api/v1/boards/<boardId>/items?where[Status]=Stuck" -H "
 
 Every endpoint is one entry in `src/worker/routes/v1.ts`. That entry sets up the route, checks the input and writes the documentation, so adding an entry is all a new endpoint needs. The unversioned routes under `/api` belong to the app itself and can change without notice.
 
-Webhooks are signed with HMAC-SHA256 (`X-Daywin-Signature`) and retried five times over about nine hours if the receiver doesn't answer with a 2xx.
+Webhooks are signed with HMAC-SHA256 (`X-ProjectOS-Signature`) and retried five times over about nine hours if the receiver doesn't answer with a 2xx.

@@ -31,7 +31,7 @@ export default function PublicBoardPage() {
 
   const boardName = board.bundle?.board.name;
   useEffect(() => {
-    if (boardName) document.title = `${boardName} · Daywin`;
+    if (boardName) document.title = `${boardName} · ProjectOS`;
   }, [boardName]);
 
   if (board.error)
@@ -42,7 +42,7 @@ export default function PublicBoardPage() {
             <div className="text-5xl mb-3">🔗</div>
             <h1 className="text-xl font-semibold">This link is no longer active</h1>
             <p className="text-fg-2 mt-2">The board's owner may have turned off sharing or the board was archived. Ask them for a new link.</p>
-            <Link to="/" className="btn-primary mt-6 inline-flex">Go to Daywin</Link>
+            <Link to="/" className="btn-primary mt-6 inline-flex">Go to ProjectOS</Link>
           </div>
         </div>
       </Shell>
@@ -127,11 +127,11 @@ function Shell({ children }: { children: ReactNode }) {
       <header className="h-12 shrink-0 bg-surface border-b border-line-soft flex items-center gap-2 px-4">
         <Link to="/" className="flex items-center gap-2">
           <Logo size={24} />
-          <span className="font-semibold">Daywin</span>
+          <span className="font-semibold">ProjectOS</span>
         </Link>
         <div className="flex-1" />
         <span className="text-xs text-fg-3 hidden sm:inline">Shared with you as a read-only link</span>
-        <Link to="/signup" className="btn-primary btn-sm">Try Daywin free</Link>
+        <Link to="/signup" className="btn-primary btn-sm">Try ProjectOS free</Link>
       </header>
       {children}
     </div>

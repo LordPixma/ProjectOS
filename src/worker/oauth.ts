@@ -5,6 +5,7 @@ import { AuthorizationError, type ConsentDescription, type GrantSummary } from "
 import type { AppEnv, AuthUser, Env } from "./env";
 import { requireSession, resolveUser } from "./lib/auth";
 
+// Permission names from before the app was renamed. Changing them would disconnect every connected app.
 export const SCOPE_READ = "daywin:read";
 export const SCOPE_WRITE = "daywin:write";
 
@@ -34,13 +35,13 @@ input{accent-color:#4f86ff;margin-top:4px}.warn{border:1px solid rgba(251,191,77
 .row{display:flex;gap:10px;margin-top:20px}button,.btn{flex:1;height:42px;border-radius:10px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;border:1px solid #26324f;background:#121a2f;color:#e8edf7;text-decoration:none;display:flex;align-items:center;justify-content:center}
 button.go{border:0;color:#fff;background:linear-gradient(135deg,#0ea5c6 0%,#3f74f0 55%,#8b45e0 100%)}:focus-visible{outline:2px solid #22d3ee;outline-offset:2px}
 small{display:block;margin-top:18px;color:#8b98b5;font-size:12.5px}a{color:#7fa8ff}
-</style></head><body><main><div class="brand"><img src="/favicon.svg" alt="">Daywin</div>${body}</main></body></html>`;
+</style></head><body><main><div class="brand"><img src="/favicon.svg" alt="">ProjectOS</div>${body}</main></body></html>`;
 
 function consentHtml(d: ConsentDescription, handle: string, user: AuthUser) {
   const name = esc(d.clientName || "An app");
   return page(
-    `Connect ${d.clientName || "app"} to Daywin`,
-    `<h1>Connect ${name} to your Daywin account?</h1>
+    `Connect ${d.clientName || "app"} to ProjectOS`,
+    `<h1>Connect ${name} to your ProjectOS account?</h1>
 <p>Signed in as <strong>${esc(user.email)}</strong>. Access will be sent to <strong>${esc(d.redirectHost)}</strong>.</p>
 ${d.redirectIsLoopback ? `<p class="warn">This sends access to an app on this computer. Continue only if you just started connecting from it.</p>` : ""}
 <form method="post" action="/oauth/authorize">
@@ -56,7 +57,7 @@ ${d.redirectIsLoopback ? `<p class="warn">This sends access to an app on this co
 }
 
 const errorHtml = (message: string) =>
-  page("Couldn't connect", `<h1>Couldn't connect</h1><p>${esc(message)}</p><p>Go back to the app you were connecting and start again.</p><div class="row"><a class="btn" href="/">Open Daywin</a></div>`);
+  page("Couldn't connect", `<h1>Couldn't connect</h1><p>${esc(message)}</p><p>Go back to the app you were connecting and start again.</p><div class="row"><a class="btn" href="/">Open ProjectOS</a></div>`);
 
 const html = (body: string, status = 200, headers = new Headers()) => {
   headers.set("Content-Type", "text/html; charset=utf-8");
@@ -69,7 +70,7 @@ const html = (body: string, status = 200, headers = new Headers()) => {
 export const oauthPages = new Hono<AppEnv>();
 
 // only a person signed in on this page can approve an app, never an API token
-oauthPages.use("*", async (c, next) => (c.req.header("Authorization") ? html(errorHtml("Open this page in your browser while signed in to Daywin."), 403) : next()));
+oauthPages.use("*", async (c, next) => (c.req.header("Authorization") ? html(errorHtml("Open this page in your browser while signed in to ProjectOS."), 403) : next()));
 
 oauthPages.onError((err, c) => {
   if (err instanceof AuthorizationError) return err.redirectTo ? c.redirect(err.redirectTo) : html(errorHtml(err.description), 400);

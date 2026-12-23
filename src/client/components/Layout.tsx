@@ -270,8 +270,8 @@ function Sidebar({ onCollapse, collapseIcon, onCreateBoard }: { onCollapse: () =
         <NavLink to="/" className="flex items-center gap-2.5 min-w-0">
           <img src="/favicon.svg" width={30} height={30} alt="" className="drop-shadow-[0_0_10px_rgba(34,211,238,0.35)]" />
           <span className="leading-tight min-w-0">
-            <span className="block font-bold tracking-tight text-[17px]">Daywin <span className="grad-text">// OS</span></span>
-            <span className="tag mt-0.5" style={{ ["--tag" as string]: "var(--text-3)" }}>Work OS</span>
+            <span className="block font-bold tracking-tight text-[17px]">Project<span className="grad-text">OS</span></span>
+            <span className="tag mt-0.5" style={{ ["--tag" as string]: "var(--text-3)" }}>Work management</span>
           </span>
         </NavLink>
         <button className="icon-btn ml-auto" onClick={onCollapse} title="Close sidebar">{collapseIcon}</button>

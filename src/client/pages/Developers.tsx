@@ -6,14 +6,14 @@ import { toast } from "../lib/toast";
 import { cn } from "../lib/util";
 import { PageLoader } from "../components/ui";
 
-interface Schema { type?: string | string[]; description?: string; enum?: string[]; default?: unknown; properties?: Record<string, Schema>; required?: string[]; items?: Schema; anyOf?: Schema[]; minimum?: number; maximum?: number; maxItems?: number }
+interface Schema { type?: string | string[]; description?: string; enum?: string[]; default?: unknown; properties?: Record<string, Schema>; required?: string[]; items?: Schema; anyOf?: Schema[]; oneOf?: Schema[]; format?: string; minimum?: number; maximum?: number; maxItems?: number }
 interface Op {
   operationId: string;
   tags: string[];
   summary: string;
   description?: string;
   parameters: { name: string; in: "path" | "query"; required: boolean; description?: string; schema: Schema }[];
-  requestBody?: { content: Record<string, { schema: Schema }> };
+  requestBody?: { content: Record<string, { schema: Schema; example?: Record<string, unknown> }> };
   responses: Record<string, { content?: Record<string, { example?: unknown }> }>;
 }
 interface Spec { servers: { url: string }[]; tags: { name: string }[]; paths: Record<string, Record<string, Op>> }
@@ -28,8 +28,10 @@ const Rich = ({ text }: { text: string }) => (
 
 const typeOf = (s: Schema): string => {
   if (s.enum) return s.enum.join(" | ");
-  if (s.anyOf) return s.anyOf.map(typeOf).join(" | ");
-  if (s.type === "array") return `list of ${s.items?.enum ? "values" : s.items ? typeOf(s.items) : "values"}`;
+  if (s.oneOf) return "object";
+  if (s.anyOf) return [...new Set(s.anyOf.map(typeOf))].join(" | ");
+  if (s.format === "date") return "date (YYYY-MM-DD)";
+  if (s.type === "array") return `list of ${!s.items || s.items.enum ? "values" : typeOf(s.items) === "object" ? "objects" : typeOf(s.items) === "string" ? "strings" : typeOf(s.items)}`;
   return Array.isArray(s.type) ? s.type.join(" | ") : (s.type ?? "any");
 };
 
@@ -43,6 +45,8 @@ function Code({ children, label }: { children: string; label?: string }) {
   );
 }
 
+const hasDefault = (s: Schema) => s.default !== undefined && s.default !== "" && typeof s.default !== "object";
+
 function Fields({ title, rows }: { title: string; rows: { name: string; required: boolean; schema: Schema; description?: string }[] }) {
   if (!rows.length) return null;
   return (
@@ -52,8 +56,8 @@ function Fields({ title, rows }: { title: string; rows: { name: string; required
         {rows.map((f) => (
           <div key={f.name} className="py-2 text-sm">
             <dt className="flex flex-wrap items-baseline gap-x-2"><code className="text-fg font-medium">{f.name}</code><span className="text-xs text-fg-3 break-words min-w-0">{typeOf(f.schema)}</span>{f.required && <span className="text-xs text-warning">required</span>}</dt>
-            {(f.description || f.schema.default !== undefined || (f.schema.maximum ?? 1e9) < 1e6) && (
-              <dd className="text-fg-2 mt-0.5">{f.description && <><Rich text={f.description} />. </>}{f.schema.default !== undefined && f.schema.default !== "" && <>Default <code className="kbd">{String(f.schema.default)}</code>. </>}{(f.schema.maximum ?? 1e9) < 1e6 && <>Up to {f.schema.maximum}.</>}</dd>
+            {(f.description || hasDefault(f.schema) || (f.schema.maximum ?? 1e9) < 1e6) && (
+              <dd className="text-fg-2 mt-0.5">{f.description && <><Rich text={f.description} />. </>}{hasDefault(f.schema) && <>Default <code className="kbd">{String(f.schema.default)}</code>. </>}{(f.schema.maximum ?? 1e9) < 1e6 && <>Up to {f.schema.maximum}.</>}</dd>
             )}
           </div>
         ))}
@@ -62,16 +66,16 @@ function Fields({ title, rows }: { title: string; rows: { name: string; required
   );
 }
 
-const SAMPLE: Record<string, unknown> = { workspace_id: "ws_3Lp0", name: "Draft homepage copy", title: "Launch plan", text: "First draft is ready for review.", type: "status", url: "https://example.com/hooks/daywin", items: [{ name: "Draft homepage copy" }, { name: "Review copy", group: "Next" }], values: { Status: "Done", Owner: "maya@example.com" }, description: "Q2 relaunch", content: "# Launch plan", enabled: false, add_options: ["Waiting"], options: ["Open", "Done"] };
+const SAMPLE: Record<string, unknown> = { workspace_id: "ws_3Lp0", name: "Draft homepage copy", title: "Launch plan", text: "First draft is ready for review.", type: "status", url: "https://example.com/hooks/projectos", items: [{ name: "Draft homepage copy" }, { name: "Review copy", group: "Next" }], values: { Status: "Done", Owner: "maya@example.com" }, description: "Q2 relaunch", content: "# Launch plan", enabled: false, add_options: ["Waiting"], options: ["Open", "Done"] };
 
 function curl(base: string, method: string, path: string, op: Op) {
   const need = op.parameters.filter((p) => p.in === "query" && p.required).map((p) => `${p.name}=homepage`);
-  const lines = [`curl ${method === "get" ? "" : `-X ${method.toUpperCase()} `}"${base}${path}${need.length ? `?${need.join("&")}` : ""}"`, `-H "Authorization: Bearer $DAYWIN_TOKEN"`];
-  const json = op.requestBody?.content["application/json"]?.schema;
+  const lines = [`curl ${method === "get" ? "" : `-X ${method.toUpperCase()} `}"${base}${path}${need.length ? `?${need.join("&")}` : ""}"`, `-H "Authorization: Bearer $PROJECTOS_TOKEN"`];
+  const { schema: json, example } = op.requestBody?.content["application/json"] ?? {};
   if (json) {
     const props = Object.keys(json.properties ?? {});
     const pick = json.required?.length ? [...json.required, ...(props.includes("values") ? ["values"] : [])] : props.filter((k) => k in SAMPLE && k !== "url").slice(0, 2);
-    const body = Object.fromEntries(pick.map((k) => [k, SAMPLE[k] ?? "…"]));
+    const body = example ?? Object.fromEntries(pick.map((k) => [k, SAMPLE[k] ?? "…"]));
     lines.push(`-H "Content-Type: application/json"`, `-d '${JSON.stringify(body)}'`);
   } else if (op.requestBody) lines.push(`-F "file=@brief.pdf"`);
   if (path.startsWith("/files/") && method === "get") lines.push("-o brief.pdf");
@@ -115,23 +119,64 @@ const VALUES: [string, string, string][] = [
   ["Text, email, phone, location", '"Any text"', ""],
 ];
 
+const TRIGGERS: [string, string, string][] = [
+  ["status_changed", "column, from, to", "`from` and `to` are labels. Leave them out to match any"],
+  ["column_changed", "column", "Leave `column` out to match every column"],
+  ["person_assigned", "column, person", "Both optional"],
+  ["item_created", "group", "Optional"],
+  ["item_moved_to_group", "group", "Optional"],
+  ["subitem_created, update_created, form_submitted", "", "`update_created` means someone commented"],
+  ["date_arrives", "column, days, hour", "`days` moves it: -2 is two days before the date"],
+  ["recurring", "every, weekday, day_of_month, hour", "`every` is day, weekday, week or month. Only actions marked * can follow"],
+];
+const ACTIONS: [string, string, string][] = [
+  ["set_status", "column, value", ""],
+  ["set_column", "column, value", "Same values as items. See Column values"],
+  ["clear_column, set_date_today", "column", ""],
+  ["assign_person", "column, people", "Added to whoever is there already"],
+  ["ai_fill", "column, prompt", ""],
+  ["move_to_group", "group", ""],
+  ["create_item *", "name, group", ""],
+  ["create_subitem", "name", ""],
+  ["duplicate_item, archive_item, delete_item", "", ""],
+  ["notify *, send_email *", "people, people_column, text", "Send `people`, `people_column` or both"],
+  ["create_update", "text", "Posts a comment on the item"],
+  ["webhook *", "url", "POSTs the item to your URL"],
+  ["wait *", "minutes", "Pauses before the next action"],
+];
+const WIDGETS: [string, string, string][] = [
+  ["number", "column, calc", "`{ value, items }`"],
+  ["chart", "column, calc, group_by, chart", "`{ points: [{ label, value, items }] }`"],
+  ["battery", "column (status)", "`{ total, done, percent_done, labels }`"],
+  ["workload", "column (people)", "`{ people: [{ id, name, items, by_status }] }`"],
+  ["list", "column (date), show, days, limit", "`{ total, overdue, items }`"],
+  ["goal", "goal_id", "`{ goal_id, title, status, progress }`"],
+  ["countdown", "date", "`{ days_left }`"],
+  ["text", "text", "`{ text }`"],
+];
+
+const Table = ({ head, rows }: { head: string[]; rows: [string, string, string][] }) => (
+  <div className="overflow-x-auto"><table className="w-full text-sm min-w-[560px]"><thead><tr className="text-left text-xs text-fg-3 border-b border-line">{head.map((h) => <th key={h} className="font-normal py-2 pr-4">{h}</th>)}</tr></thead>
+    <tbody>{rows.map(([a, b, c]) => <tr key={a} className="border-b border-line-soft align-top"><td className="py-2 pr-4">{a}</td><td className="py-2 pr-4 font-mono text-xs leading-5">{b}</td><td className="py-2 text-fg-2"><Rich text={c} /></td></tr>)}</tbody></table></div>
+);
+
 const VERIFY = `import { createHmac, timingSafeEqual } from "node:crypto";
 
 // rawBody: the request body exactly as received, before parsing
-function isFromDaywin(rawBody, signatureHeader, secret) {
+function isFromProjectOS(rawBody, signatureHeader, secret) {
   const expected = "sha256=" + createHmac("sha256", secret).update(rawBody).digest("hex");
   return signatureHeader?.length === expected.length &&
     timingSafeEqual(Buffer.from(signatureHeader), Buffer.from(expected));
 }`;
 
-const GUIDES = [["authentication", "Authentication"], ["values", "Column values"], ["paging", "Paging and limits"], ["errors", "Errors"], ["webhook-guide", "Receiving webhooks"]] as const;
+const GUIDES = [["authentication", "Authentication"], ["values", "Column values"], ["automation-guide", "Automations"], ["widget-guide", "Dashboard widgets"], ["paging", "Paging and limits"], ["errors", "Errors"], ["webhook-guide", "Receiving webhooks"]] as const;
 
 export default function Developers() {
   const [spec, setSpec] = useState<Spec | null>(null);
   const [failed, setFailed] = useState(false);
   const [menu, setMenu] = useState(false);
   useEffect(() => {
-    document.title = "Daywin API";
+    document.title = "ProjectOS API";
     fetch("/api/v1/openapi.json").then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then(setSpec).catch(() => setFailed(true));
   }, []);
   useEffect(() => {
@@ -160,17 +205,17 @@ export default function Developers() {
     <div className="h-full flex flex-col">
       <header className="h-14 shrink-0 border-b border-line-soft flex items-center gap-3 px-4 sm:px-6">
         <button className="icon-btn lg:hidden" aria-label="Contents" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu size={18} /></button>
-        <Link to="/" className="flex items-center gap-2 font-semibold"><img src="/favicon.svg" width={24} height={24} alt="" /> Daywin <span className="text-fg-3 font-normal">API</span></Link>
+        <Link to="/" className="flex items-center gap-2 font-semibold"><img src="/favicon.svg" width={24} height={24} alt="" /> ProjectOS <span className="text-fg-3 font-normal">API</span></Link>
         <div className="flex-1" />
-        <a className="btn-ghost btn-sm" href="/api/v1/openapi.json" download="daywin-openapi.json" aria-label="Download the OpenAPI file"><Download size={14} /> <span className="hidden sm:inline">OpenAPI</span></a>
+        <a className="btn-ghost btn-sm" href="/api/v1/openapi.json" download="projectos-openapi.json" aria-label="Download the OpenAPI file"><Download size={14} /> <span className="hidden sm:inline">OpenAPI</span></a>
         <Link className="btn-primary btn-sm" to="/account?tab=api">Get a token</Link>
       </header>
       <div className="flex-1 min-h-0 flex relative">
         <aside className={cn("w-64 shrink-0 border-r border-line-soft overflow-y-auto lg:block", menu ? "absolute inset-y-0 left-0 z-20 bg-surface shadow-pop" : "hidden")}>{nav}</aside>
         <main className="flex-1 min-w-0 overflow-y-auto">
           <div className="max-w-[1100px] px-4 sm:px-8 py-8">
-            <h1 className="text-2xl font-semibold">Daywin API</h1>
-            <p className="text-fg-2 mt-2 max-w-[68ch]">Read and change everything on your boards from your own code. Requests and responses are JSON, and use the names you see in Daywin: column titles, label text, people's emails.</p>
+            <h1 className="text-2xl font-semibold">ProjectOS API</h1>
+            <p className="text-fg-2 mt-2 max-w-[68ch]">Read and change everything on your boards from your own code. Requests and responses are JSON, and use the names you see in ProjectOS: column titles, label text, people's emails.</p>
 
             <section id="authentication" className="scroll-mt-4 mt-10">
               <h2 className="text-xl font-semibold mb-2">Authentication</h2>
@@ -181,8 +226,23 @@ export default function Developers() {
             <section id="values" className="scroll-mt-4 mt-10">
               <h2 className="text-xl font-semibold mb-2">Column values</h2>
               <p className="text-sm text-fg-2 mb-4 max-w-[68ch]">Items carry their column values in <code className="kbd">values</code>, keyed by column title. You can write with the title or the column id. Send <code className="kbd">null</code> to clear a value. Formulas, progress, files and other automatic columns are returned but can't be set.</p>
-              <div className="overflow-x-auto"><table className="w-full text-sm min-w-[560px]"><thead><tr className="text-left text-xs text-fg-3 border-b border-line"><th className="font-normal py-2 pr-4">Column type</th><th className="font-normal py-2 pr-4">Value</th><th className="font-normal py-2">Notes</th></tr></thead>
-                <tbody>{VALUES.map(([t, v, n]) => <tr key={t} className="border-b border-line-soft align-top"><td className="py-2 pr-4">{t}</td><td className="py-2 pr-4 font-mono text-xs leading-5">{v}</td><td className="py-2 text-fg-2"><Rich text={n} /></td></tr>)}</tbody></table></div>
+              <Table head={["Column type", "Value", "Notes"]} rows={VALUES} />
+            </section>
+
+            <section id="automation-guide" className="scroll-mt-4 mt-10">
+              <h2 className="text-xl font-semibold mb-2">Automations</h2>
+              <p className="text-sm text-fg-2 mb-4 max-w-[68ch]">An automation is one <code className="kbd">trigger</code>, optional <code className="kbd">conditions</code> and up to ten <code className="kbd">actions</code>, all with the names on your board. People are names, emails or ids, and <code className="kbd">creator</code> means whoever made the item. Text can include <code className="kbd">{"{item.name}"}</code>, <code className="kbd">{"{board.name}"}</code> or any <code className="kbd">{"{Column title}"}</code>. Hours are 0 to 23 in UTC.</p>
+              <Table head={["Trigger", "Fields", "Notes"]} rows={TRIGGERS} />
+              <div className="h-6" />
+              <Table head={["Action", "Fields", "Notes"]} rows={ACTIONS} />
+              <p className="text-sm text-fg-2 mt-4 max-w-[68ch]">A condition is <code className="kbd">{'{ "column": "Priority", "op": "is", "value": "High" }'}</code>. The column can also be <code className="kbd">name</code> or <code className="kbd">group</code>. Labels and people use is and is_not, numbers gt and lt, dates before and after (a date, <code className="kbd">today</code>, <code className="kbd">tomorrow</code>, <code className="kbd">yesterday</code> or <code className="kbd">next_week</code>), and text contains and not_contains. Every type except checkboxes takes empty and not_empty.</p>
+            </section>
+
+            <section id="widget-guide" className="scroll-mt-4 mt-10">
+              <h2 className="text-xl font-semibold mb-2">Dashboard widgets</h2>
+              <p className="text-sm text-fg-2 mb-4 max-w-[68ch]">Each type has its own <code className="kbd">settings</code>. The first five also take <code className="kbd">board_ids</code>, to use only some of the dashboard's boards, and <code className="kbd">filters</code>, written like automation conditions. Filters on people can use <code className="kbd">me</code> as the op, and checkboxes use not_empty and empty.</p>
+              <Table head={["Type", "Settings", "Result from /dashboards/{id}/data"]} rows={WIDGETS} />
+              <p className="text-sm text-fg-2 mt-4 max-w-[68ch]"><code className="kbd">calc</code> is count, sum, avg, min or max. <code className="kbd">group_by</code> is a column title or <code className="kbd">group</code>. <code className="kbd">chart</code> is bar, pie, donut or line. <code className="kbd">show</code> is both, overdue or upcoming. Columns with the same title and type count as one across boards.</p>
             </section>
 
             <section id="paging" className="scroll-mt-4 mt-10">
@@ -199,7 +259,7 @@ export default function Developers() {
 
             <section id="webhook-guide" className="scroll-mt-4 mt-10 mb-10">
               <h2 className="text-xl font-semibold mb-2">Receiving webhooks</h2>
-              <p className="text-sm text-fg-2 mb-4 max-w-[68ch]">A webhook sends a POST to your URL when something changes on a board. Answer with a 2xx within 10 seconds. Anything else is retried after 1 minute, 5 minutes, 30 minutes, 2 hours and 6 hours. <code className="kbd">X-Daywin-Event</code> names the event, and <code className="kbd">X-Daywin-Delivery</code> stays the same across retries, so you can skip ones you've already handled.</p>
+              <p className="text-sm text-fg-2 mb-4 max-w-[68ch]">A webhook sends a POST to your URL when something changes on a board. Answer with a 2xx within 10 seconds. Anything else is retried after 1 minute, 5 minutes, 30 minutes, 2 hours and 6 hours. <code className="kbd">X-ProjectOS-Event</code> names the event, and <code className="kbd">X-ProjectOS-Delivery</code> stays the same across retries, so you can skip ones you've already handled.</p>
               <div className="grid xl:grid-cols-2 gap-6">
                 <Code label="Check the signature (Node.js)">{VERIFY}</Code>
                 <Code label="Example delivery">{JSON.stringify({ event: { type: "column.changed", workspaceId: "ws_3Lp0", boardId: "b_7Qm2", itemId: "i_4kX9", userId: "u_81", columnId: "status_x81Kd2", oldValue: { label: "l_1" }, newValue: { label: "l_2" }, at: 1772443800000 }, item: { id: "i_4kX9", name: "Draft homepage copy", group_id: "g_1aZ8", vals: { status_x81Kd2: { label: "l_2" } }, updated_at: 1772443800000 } }, null, 2)}</Code>

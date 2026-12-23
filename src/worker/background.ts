@@ -88,7 +88,7 @@ async function sendWebhook(env: Env, msg: DomainEvent) {
       method: "POST",
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
-      headers: { "Content-Type": "application/json", "User-Agent": "Daywin-Webhooks/1", "X-Daywin-Event": d.event, "X-Daywin-Delivery": d.delivery, "X-Daywin-Signature": `sha256=${sig}` },
+      headers: { "Content-Type": "application/json", "User-Agent": "ProjectOS-Webhooks/1", "X-ProjectOS-Event": d.event, "X-ProjectOS-Delivery": d.delivery, "X-ProjectOS-Signature": `sha256=${sig}` },
       body: d.body,
     });
     status = res.status;

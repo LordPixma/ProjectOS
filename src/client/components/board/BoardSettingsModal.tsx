@@ -272,7 +272,7 @@ function Integrations() {
     <div className="space-y-5">
       <div>
         <div className="font-medium flex items-center gap-1.5 mb-1"><Plug size={15} /> Outgoing webhooks</div>
-        <div className="text-xs text-fg-3 mb-3">Events are delivered from a Cloudflare Queue with retries, signed with HMAC-SHA256 in the <code className="kbd">X-Daywin-Signature</code> header.</div>
+        <div className="text-xs text-fg-3 mb-3">Events are delivered from a Cloudflare Queue with retries, signed with HMAC-SHA256 in the <code className="kbd">X-ProjectOS-Signature</code> header.</div>
         <div className="flex gap-2">
           <input className="input flex-1" placeholder="https://example.com/webhook" value={url} onChange={(e) => setUrl(e.target.value)} />
           <button className="btn-primary" disabled={!url.startsWith("https://")} onClick={add}>Add</button>

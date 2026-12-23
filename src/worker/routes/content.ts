@@ -2,8 +2,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
-import { all, badRequest, first, now, run, toDashboard, toWidget, toGoal, toColumn, toItem, nextPosition, qs, notFound, toBoard, sentOnly } from "../lib/db";
-import { requireWorkspace, visibleBoardIds, requireBoard } from "../lib/perms";
+import { all, badRequest, first, now, run, toDashboard, toWidget, toGoal, toColumn, toItem, nextPosition, qs, notFound, sentOnly } from "../lib/db";
+import { requireWorkspace, visibleBoardIds, requireBoard, workspaceRole } from "../lib/perms";
+import type { Goal } from "../../shared/types";
 import { newId, statusLabel } from "../../shared/columns";
 import { publish } from "../realtime";
 
@@ -85,7 +86,7 @@ r.post("/dashboards/:id/widgets", async (c) => {
 
 r.patch("/widgets/:id", async (c) => {
   const cur = await first(c.env.DB, "SELECT w.*, d.workspace_id FROM widgets w JOIN dashboards d ON d.id = w.dashboard_id WHERE w.id = ?", c.req.param("id"));
-  if (!cur) badRequest("No widget");
+  if (!cur) notFound("Widget not found");
   await requireWorkspace(c.env, cur.workspace_id as string, c.get("user").id, "edit");
   const raw = (await c.req.json()) as Record<string, unknown>;
   const body = sentOnly(WidgetBody.partial().parse(raw), raw);
@@ -96,7 +97,7 @@ r.patch("/widgets/:id", async (c) => {
 
 r.delete("/widgets/:id", async (c) => {
   const cur = await first(c.env.DB, "SELECT d.workspace_id FROM widgets w JOIN dashboards d ON d.id = w.dashboard_id WHERE w.id = ?", c.req.param("id"));
-  if (!cur) badRequest("No widget");
+  if (!cur) notFound("Widget not found");
   await requireWorkspace(c.env, cur.workspace_id as string, c.get("user").id, "edit");
   await run(c.env.DB, "DELETE FROM widgets WHERE id = ?", c.req.param("id"));
   return c.json({ ok: true });
@@ -143,19 +144,14 @@ r.delete("/docs/:id", async (c) => {
 });
 
 // ---- Goals / OKRs ----
-r.get("/workspaces/:id/goals", async (c) => {
-  const wsId = c.req.param("id");
-  await requireWorkspace(c.env, wsId, c.get("user").id);
-  const goals = (await all(c.env.DB, "SELECT * FROM goals WHERE workspace_id = ? ORDER BY created_at", wsId)).map(toGoal);
-  // compute progress for goals linked to boards (share of items marked done)
+/** A workspace's goals with their progress: measured, or the average of the goals below. */
+async function goalsWithProgress(env: AppEnv["Bindings"], wsId: string) {
+  const goals = (await all(env.DB, "SELECT * FROM goals WHERE workspace_id = ? ORDER BY created_at", wsId)).map(toGoal);
   for (const g of goals) {
     if (g.target.kind === "items" && g.target.boardId) {
-      const b = await first(c.env.DB, "SELECT * FROM boards WHERE id = ?", g.target.boardId);
-      if (!b) { g.progress = 0; continue; }
-      const board = toBoard(b);
-      const cols = (await all(c.env.DB, "SELECT * FROM columns WHERE board_id = ?", board.id)).map(toColumn);
+      const cols = (await all(env.DB, "SELECT * FROM columns WHERE board_id = ?", g.target.boardId)).map(toColumn);
       const col = cols.find((x) => x.id === g.target.statusColumnId) ?? cols.find((x) => x.type === "status");
-      const items = (await all(c.env.DB, "SELECT * FROM items WHERE board_id = ? AND parent_id IS NULL AND deleted_at IS NULL AND archived_at IS NULL", board.id)).map(toItem);
+      const items = (await all(env.DB, "SELECT * FROM items WHERE board_id = ? AND parent_id IS NULL AND deleted_at IS NULL AND archived_at IS NULL", g.target.boardId)).map(toItem);
       g.progress = items.length && col ? (items.filter((i) => statusLabel(col, i.vals[col.id])?.done).length / items.length) * 100 : 0;
     } else if (g.target.kind === "boolean") g.progress = g.target.current ? 100 : 0;
     else {
@@ -163,12 +159,41 @@ r.get("/workspaces/:id/goals", async (c) => {
       g.progress = target === start ? 0 : Math.max(0, Math.min(100, ((cur - start) / (target - start)) * 100));
     }
   }
-  // parent progress = average of children when it has children
-  for (const g of goals) {
+  // lowest level first, so averages build on finished averages
+  const seen = new Set<string>();
+  const rollUp = (g: Goal): number => {
+    if (seen.has(g.id)) return g.progress ?? 0;
+    seen.add(g.id);
     const kids = goals.filter((k) => k.parent_id === g.id);
-    if (kids.length) g.progress = kids.reduce((s, k) => s + (k.progress ?? 0), 0) / kids.length;
+    if (kids.length) g.progress = kids.reduce((s, k) => s + rollUp(k), 0) / kids.length;
+    return g.progress ?? 0;
+  };
+  goals.forEach(rollUp);
+  return goals;
+}
+
+/** The parent must be in the same workspace and not below the goal itself; the owner must be a member. */
+async function checkGoalLinks(env: AppEnv["Bindings"], userId: string, wsId: string, body: { parentId?: string | null; ownerId?: string | null; target?: Record<string, unknown> }, goalId?: string) {
+  if (body.target?.boardId) await requireBoard(env, String(body.target.boardId), userId);
+  if (body.ownerId && !(await workspaceRole(env, wsId, body.ownerId))) badRequest("The owner isn't in this workspace");
+  let depth = 0;
+  for (let id = body.parentId; id; ) {
+    const p = await first<{ parent_id: string | null }>(env.DB, "SELECT parent_id FROM goals WHERE id = ? AND workspace_id = ?", id, wsId);
+    if (!p) badRequest("The parent goal isn't in this workspace");
+    if (id === goalId || ++depth > 50) badRequest("A goal can't sit under itself");
+    id = p.parent_id;
   }
-  return c.json(goals);
+}
+
+r.get("/workspaces/:id/goals", async (c) => {
+  await requireWorkspace(c.env, c.req.param("id"), c.get("user").id);
+  return c.json(await goalsWithProgress(c.env, c.req.param("id")));
+});
+
+r.get("/goals/:id", async (c) => {
+  const g = await first<{ workspace_id: string }>(c.env.DB, "SELECT workspace_id FROM goals WHERE id = ?", c.req.param("id"));
+  if (!g || !(await workspaceRole(c.env, g.workspace_id, c.get("user").id))) notFound("Goal not found");
+  return c.json((await goalsWithProgress(c.env, g.workspace_id)).find((x) => x.id === c.req.param("id")));
 });
 
 const GoalBody = z.object({
@@ -185,7 +210,7 @@ r.post("/workspaces/:id/goals", async (c) => {
   const wsId = c.req.param("id");
   await requireWorkspace(c.env, wsId, c.get("user").id, "edit");
   const body = GoalBody.parse(await c.req.json());
-  if (body.target.boardId) await requireBoard(c.env, body.target.boardId as string, c.get("user").id);
+  await checkGoalLinks(c.env, c.get("user").id, wsId, body);
   const id = newId("goal_");
   const t = now();
   await run(c.env.DB, "INSERT INTO goals (id, workspace_id, parent_id, title, description, owner_id, due_date, target, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, wsId, body.parentId ?? null, body.title, body.description ?? null, body.ownerId ?? null, body.dueDate ?? null, JSON.stringify(body.target), body.status, t, t);
@@ -194,11 +219,12 @@ r.post("/workspaces/:id/goals", async (c) => {
 
 r.patch("/goals/:id", async (c) => {
   const g = await first(c.env.DB, "SELECT * FROM goals WHERE id = ?", c.req.param("id"));
-  if (!g) badRequest("No goal");
+  if (!g) notFound("Goal not found");
   await requireWorkspace(c.env, g.workspace_id as string, c.get("user").id, "edit");
   const raw = (await c.req.json()) as Record<string, unknown>;
   const body = sentOnly(GoalBody.partial().parse(raw), raw);
   const cur = toGoal(g);
+  await checkGoalLinks(c.env, c.get("user").id, cur.workspace_id, { ...body, ownerId: body.ownerId === cur.owner_id ? null : body.ownerId }, cur.id);
   await run(
     c.env.DB,
     "UPDATE goals SET title = ?, description = ?, parent_id = ?, owner_id = ?, due_date = ?, target = ?, status = ?, updated_at = ? WHERE id = ?",
@@ -217,7 +243,7 @@ r.patch("/goals/:id", async (c) => {
 
 r.delete("/goals/:id", async (c) => {
   const g = await first(c.env.DB, "SELECT workspace_id FROM goals WHERE id = ?", c.req.param("id"));
-  if (!g) badRequest("No goal");
+  if (!g) notFound("Goal not found");
   await requireWorkspace(c.env, g.workspace_id as string, c.get("user").id, "edit");
   await run(c.env.DB, "DELETE FROM goals WHERE id = ?", c.req.param("id"));
   return c.json({ ok: true });

@@ -119,7 +119,7 @@ const oauthProvider = (env: Env) =>
     clientRegistrationEndpoint: "/oauth/register",
     scopesSupported: [SCOPE_READ, SCOPE_WRITE],
     refreshTokenIdleTTL: 90 * 86400, // stays connected while it's used at least every 90 days
-    resourceMetadata: { resource: `${appOrigin(env)}/mcp`, authorization_servers: [appOrigin(env)], scopes_supported: [SCOPE_READ, SCOPE_WRITE], resource_name: "Daywin" },
+    resourceMetadata: { resource: `${appOrigin(env)}/mcp`, authorization_servers: [appOrigin(env)], scopes_supported: [SCOPE_READ, SCOPE_WRITE], resource_name: "ProjectOS" },
   }));
 
 export default {

@@ -311,7 +311,7 @@ function FieldShell({ label, required, help, error, children }: { label: string;
 function PoweredBy() {
   return (
     <Link to="/" className="inline-flex items-center gap-2 text-sm text-fg-2 hover:text-fg">
-      Powered by <Logo size={18} /> <span className="font-semibold">Daywin</span>
+      Powered by <Logo size={18} /> <span className="font-semibold">ProjectOS</span>
     </Link>
   );
 }
@@ -337,7 +337,7 @@ export default function PublicFormPage() {
       .get<PublicFormDef>(`/public/forms/${token}`)
       .then((d) => {
         setDef(d);
-        document.title = `${d.title} · Daywin`;
+        document.title = `${d.title} · ProjectOS`;
       })
       .catch((e: Error) => setLoadError(e.message || "This form is not available"));
   }, [token]);
@@ -394,7 +394,7 @@ export default function PublicFormPage() {
       <div className="max-w-[680px] mx-auto px-4 -mt-36 pb-12">
         <div className="flex items-center gap-2 text-white mb-5">
           <Logo size={26} />
-          <span className="font-semibold text-lg">{def?.boardName ?? "Daywin"}</span>
+          <span className="font-semibold text-lg">{def?.boardName ?? "ProjectOS"}</span>
         </div>
 
         {!def && !loadError && (

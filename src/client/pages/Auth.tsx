@@ -8,7 +8,7 @@ export function Logo({ size = 28 }: { size?: number }) {
   return (
     <span className="inline-flex items-center gap-2.5 font-semibold text-lg tracking-tight">
       <img src="/favicon.svg" width={size} height={size} alt="" className="drop-shadow-[0_0_10px_rgba(34,211,238,0.45)]" />
-      <span>Daywin <span className="grad-text">// OS</span></span>
+      <span>Project<span className="grad-text">OS</span></span>
     </span>
   );
 }
