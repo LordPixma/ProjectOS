@@ -124,7 +124,7 @@ Other scripts: `npm run typecheck`, `npm run build`, `npm run cf-typegen`.
 5. Optional settings in `wrangler.jsonc` → `vars`, or as secrets:
    - `APP_URL`: public URL, used in email links.
    - `EMAIL_FROM`: a sender on a domain onboarded to Cloudflare Email Service. This turns on email notifications.
-   - `TURNSTILE_SITE_KEY` (var) and `TURNSTILE_SECRET` (secret) protect signup and public forms. The live deployment uses the "Daywin" Turnstile widget (managed mode, hostname `daywin.samuel-1e5.workers.dev`). Add any new hostname, such as a custom domain, to that widget under Turnstile in the Cloudflare dashboard. To set or rotate the secret:
+   - `TURNSTILE_SITE_KEY` (var) and `TURNSTILE_SECRET` (secret) protect signup and public forms. The live deployment uses the "Daywin" Turnstile widget (managed mode, hostnames `projects.odekunle.com` and `daywin.samuel-1e5.workers.dev`). Add any new hostname to that widget under Turnstile in the Cloudflare dashboard. To set or rotate the secret:
 
      ```bash
      npx wrangler secret put TURNSTILE_SECRET

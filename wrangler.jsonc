@@ -12,11 +12,15 @@
     "binding": "ASSETS"
   },
 
+  // Custom domain (Cloudflare creates the DNS record and certificate). workers.dev stays on too.
+  "routes": [{ "pattern": "projects.odekunle.com", "custom_domain": true }],
+  "workers_dev": true,
+
   "observability": { "enabled": true },
 
   "vars": {
     "APP_NAME": "Daywin",
-    "APP_URL": "https://daywin.samuel-1e5.workers.dev",
+    "APP_URL": "https://projects.odekunle.com",
     "EMAIL_FROM": "",
     "AI_TEXT_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "AI_EMBED_MODEL": "@cf/baai/bge-base-en-v1.5",
