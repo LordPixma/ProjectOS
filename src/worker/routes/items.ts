@@ -132,19 +132,6 @@ r.delete("/:id", async (c) => {
   return c.json({ ok: true });
 });
 
-/** Time tracking: start/stop the timer in a time_tracking column. */
-r.post("/:id/timer/:columnId", async (c) => {
-  const id = c.req.param("id");
-  await requireItem(c.env, id, c.get("user").id, "edit");
-  const item = await getItem(c.env, id);
-  const cur = (item.vals[c.req.param("columnId")] as { running?: boolean; startedAt?: number; total?: number } | undefined) ?? { total: 0 };
-  const t = now();
-  const next = cur.running
-    ? { running: false, total: (cur.total ?? 0) + Math.round((t - (cur.startedAt ?? t)) / 1000) }
-    : { running: true, startedAt: t, total: cur.total ?? 0 };
-  return c.json(await setColumnValue(c.env, c.executionCtx, actor(c), id, c.req.param("columnId"), next));
-});
-
 /** Vote column toggle. */
 r.post("/:id/vote/:columnId", async (c) => {
   const id = c.req.param("id");

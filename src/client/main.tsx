@@ -23,6 +23,7 @@ const AccountPage = lazy(() => import("./pages/Account"));
 const PublicFormPage = lazy(() => import("./pages/PublicForm"));
 const PublicBoardPage = lazy(() => import("./pages/PublicBoard"));
 const DevelopersPage = lazy(() => import("./pages/Developers"));
+const TimesheetsPage = lazy(() => import("./pages/Timesheets"));
 const TrashPage = lazy(() => import("./pages/Trash"));
 
 function Protected({ children }: { children: React.ReactNode }) {
@@ -59,6 +60,7 @@ function App() {
           <Route path="boards/:id" element={<BoardPage />} />
           <Route path="docs/:id" element={<DocPage />} />
           <Route path="dashboards/:id" element={<DashboardPage />} />
+          <Route path="time" element={<TimesheetsPage />} />
           <Route path="goals" element={<GoalsPage />} />
           <Route path="workspace" element={<WorkspaceSettings />} />
           <Route path="account" element={<AccountPage />} />

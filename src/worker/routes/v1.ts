@@ -5,7 +5,7 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { z, ZodError } from "zod";
 import type { AppEnv, AuthUser } from "../env";
-import type { Automation, Column, Doc, FileRecord, Goal, Group, Item, Update, Widget } from "../../shared/types";
+import type { Automation, Column, Doc, FileRecord, Goal, Group, Item, TimeEntry, Update, Widget } from "../../shared/types";
 import { isComputed, isOverdue, valueToText } from "../../shared/columns";
 import { withComputed } from "../../shared/derived";
 import { requireAuth } from "../lib/auth";
@@ -270,6 +270,16 @@ const exRule = {
 const exWidget = { id: "w_8Kd2", type: "chart", title: "Hours by status", x: 0, y: 0, width: 6, height: 4, settings: { board_ids: [], column: "Estimate", calc: "sum", filters: [{ column: "Owner", op: "not_empty" }], group_by: "Status", chart: "bar" } };
 const exDashboard = { id: "d_5Gh1", name: "Studio overview", workspace_id: "ws_3Lp0", boards: [{ id: "b_7Qm2", name: "Website relaunch" }], widgets: [exWidget], created_at: T, url: `${URL0}/dashboards/d_5Gh1` };
 const exGoal = { id: "goal_1Vn7", workspace_id: "ws_3Lp0", parent_id: null, title: "Win 20 new clients", description: null, owner: { id: "u_81", name: "Maya Patel" }, due_date: "2026-06-30", status: "on_track", progress: 45, measure: "number", start: 0, target: 20, current: 9, unit: "clients", created_at: T, updated_at: T, url: `${URL0}/goals` };
+const exTime = { id: "te_4Rk2", item: { id: "i_4kX9", name: "Draft homepage copy" }, board: { id: "b_7Qm2", name: "Website relaunch" }, person: { id: "u_81", name: "Maya Patel" }, started_at: T, minutes: 90, running: false, note: "First draft" };
+const timeOut = (e: TimeEntry) => ({
+  id: e.id, item: { id: e.item_id, name: e.item_name }, board: { id: e.board_id, name: e.board_name }, person: e.user_id ? { id: e.user_id, name: e.user_name } : null,
+  started_at: iso(e.started_at), minutes: Math.round(((e.seconds ?? (Date.now() - e.started_at) / 1000) / 60) * 100) / 100, running: e.seconds === null, note: e.note,
+});
+const timeFields = {
+  minutes: z.number().min(1).max(1440),
+  started_at: z.iso.datetime({ offset: true }).describe("When the work began, such as `2026-03-02T09:30:00Z`"),
+  note: z.string().max(500).nullable().optional(),
+};
 const paged = (row: unknown) => ({ data: [row], total: 1, next_offset: null });
 
 // ---- Endpoints -----------------------------------------------------------------
@@ -514,6 +524,34 @@ const routes: Route[] = [
   }),
   route({ method: "PATCH", path: "/comments/{id}", tag: "Comments", summary: "Edit a comment", description: "You can only edit your own text. Anyone who can see the board can pin.", body: { text: text.optional(), pinned: z.boolean().optional() }, example: exComment, handler: async ({ call, id, body }) => commentOut(await call<Update>("PATCH", `/items/updates/${id()}`, { body: body.text, pinned: body.pinned })) }),
   route({ method: "DELETE", path: "/comments/{id}", tag: "Comments", summary: "Delete a comment", description: "Your own, or any comment if you own the board.", handler: async ({ call, id }) => void (await call("DELETE", `/items/updates/${id()}`)) }),
+
+  route({
+    method: "GET", path: "/workspaces/{id}/time", tag: "Time", summary: "List time entries", description: "Entries that started between two dates (UTC, both included), newest first, on the boards you can see. Up to 10,000 are searched.",
+    query: { from: day, to: day, board_id: ref.optional(), person_id: ref.optional(), ...paging },
+    example: paged(exTime),
+    handler: async ({ call, id, query }) => {
+      const q = new URLSearchParams({ workspace: decodeURIComponent(id()), from: String(Date.parse(query.from)), to: String(Date.parse(query.to) + 86_400_000) });
+      if (query.board_id) q.set("board", query.board_id);
+      if (query.person_id) q.set("user", query.person_id);
+      return page((await call<{ entries: TimeEntry[] }>("GET", `/time?${q}`)).entries.map(timeOut), query);
+    },
+  }),
+  route({ method: "GET", path: "/items/{id}/time", tag: "Time", summary: "List an item's time entries", description: "Newest first.", example: { data: [exTime] }, handler: async ({ call, id }) => ({ data: (await call<TimeEntry[]>("GET", `/items/${id()}/time`)).map(timeOut) }) }),
+  route({
+    method: "POST", path: "/items/{id}/time", tag: "Time", summary: "Log time", description: "Adds to the board's first Time tracking column. Board owners can log time for someone else with `person_id`.",
+    body: { minutes: timeFields.minutes, started_at: timeFields.started_at.optional().describe("Defaults to `minutes` ago"), note: timeFields.note, person_id: ref.optional() },
+    example: exTime,
+    handler: async ({ call, id, body }) => {
+      const seconds = Math.round(body.minutes * 60);
+      return timeOut(await call<TimeEntry>("POST", `/items/${id()}/time`, { seconds, startedAt: body.started_at ? Date.parse(body.started_at) : Date.now() - seconds * 1000, note: body.note, userId: body.person_id }));
+    },
+  }),
+  route({
+    method: "PATCH", path: "/time/{id}", tag: "Time", summary: "Change a time entry", description: "Your own, or anyone's if you own the board.",
+    body: { minutes: timeFields.minutes.optional(), started_at: timeFields.started_at.optional(), note: timeFields.note }, example: exTime,
+    handler: async ({ call, id, body }) => timeOut(await call<TimeEntry>("PATCH", `/time/${id()}`, { seconds: body.minutes === undefined ? undefined : Math.round(body.minutes * 60), startedAt: body.started_at ? Date.parse(body.started_at) : undefined, note: body.note })),
+  }),
+  route({ method: "DELETE", path: "/time/{id}", tag: "Time", summary: "Delete a time entry", description: "Your own, or anyone's if you own the board.", handler: async ({ call, id }) => void (await call("DELETE", `/time/${id()}`)) }),
 
   route({
     method: "POST", path: "/items/{id}/files", tag: "Files", summary: "Upload a file", description: "Send `multipart/form-data` with one `file`, up to 100 MB.", upload: true, example: exFile,

@@ -9,6 +9,7 @@ import { broadcast, emit, logActivity, type Waiter } from "./events";
 export interface Actor {
   userId: string | null;
   depth?: number; // automation chain depth
+  time?: true; // set by the time entries, the only thing that changes tracked time
 }
 
 export async function getItem(env: Env, id: string): Promise<Item> {
@@ -93,7 +94,7 @@ export async function createItem(
   const vals: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input.vals ?? {})) {
     const col = columns.find((c) => c.id === k || c.title.toLowerCase() === k.toLowerCase());
-    if (!col || isComputed(col.type)) continue;
+    if (!col || isComputed(col.type) || col.type === "time_tracking") continue; // time comes from entries
     const nv = normaliseValue(col, v);
     if (nv !== null) vals[col.id] = nv;
   }
@@ -147,6 +148,7 @@ export async function setColumnValue(env: Env, ctx: Waiter, actor: Actor, itemId
   const col = (await boardColumns(env, item.board_id)).find((c) => c.id === columnId);
   if (!col) badRequest("Unknown column");
   if (isComputed(col.type)) badRequest("Column is computed");
+  if (col.type === "time_tracking" && !actor.time) badRequest("Add or remove time entries to change tracked time");
   const nv = normaliseValue(col, value);
   const old = item.vals[columnId] ?? null;
   if (JSON.stringify(old) === JSON.stringify(nv)) return item;
@@ -211,6 +213,10 @@ export async function moveItem(env: Env, ctx: Waiter, actor: Actor, itemId: stri
       env.DB.prepare("UPDATE items SET board_id = ?, group_id = ?, position = ?, vals = ?, updated_at = ? WHERE id = ?").bind(targetBoard, groupId, pos, JSON.stringify(vals), t, itemId),
       env.DB.prepare("UPDATE items SET board_id = ?, group_id = ? WHERE parent_id = ?").bind(targetBoard, groupId, itemId),
       env.DB.prepare("UPDATE updates SET board_id = ? WHERE item_id = ?").bind(targetBoard, itemId),
+      ...fromCols
+        .filter((fc) => fc.type === "time_tracking")
+        .map((fc) => ({ fc, tc: toCols.find((c) => c.title === fc.title && c.type === fc.type) }))
+        .map(({ fc, tc }) => env.DB.prepare("UPDATE time_entries SET column_id = ? WHERE item_id = ? AND column_id = ?").bind(tc?.id ?? fc.id, itemId, fc.id)),
     ]);
     broadcast(env, ctx, fromBoard, { t: "item.delete", id: itemId });
   } else {

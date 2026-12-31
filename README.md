@@ -163,6 +163,10 @@ Offline, what's already on screen stays readable, but changes don't save.
 
 Invite someone as a **guest** from a board's Invite button or from Workspace settings, choose the boards, and choose whether they can comment or edit items. Guests can't see other boards, docs, dashboards, goals, automations or the member list, and can't change a board's columns, groups or views. Linked items from boards they can't open are left out. The rules are in `src/worker/lib/perms.ts`: `requireWorkspace` refuses guests unless a route asks for `"guest"`, and `requireBoard(…, "manage")` is for changes to the board itself.
 
+### Time tracking
+
+A Time tracking column gives each item a timer; time can also be logged by hand in the item's **Time** tab. Every stretch of work is a row in `time_entries` with its person, start and length, and the total in the cell is their sum. **Timesheets** adds them up by week or month in the viewer's time zone and exports CSV. One person has one timer running at a time. The API has the same entries under **Time**.
+
 ### Push notifications
 
 People turn them on per device, in the Inbox or under Account → Preferences. `notify()` queues one message per person (`push.deliver`), and `src/worker/lib/push.ts` encrypts and signs it with WebCrypto and sends it to each device's push service. Busy services are retried after 1, 10 and 60 minutes; devices that are gone are removed. Reactions stay in the Inbox only. Signing out stops notifications on that device, and changing the password stops them everywhere else.
@@ -184,7 +188,7 @@ Sign-in is OAuth 2.1 with PKCE and client registration (`@cloudflare/workers-oau
 
 ## Public API
 
-The REST API lives at `/api/v1`, with a reference at `/developers` and an OpenAPI 3.1 file at `/api/v1/openapi.json`. It covers workspaces, boards, groups, columns, items, comments, files, docs, search, automations, dashboards, goals and webhooks. `GET /dashboards/{id}/data` returns the numbers each widget shows, from the same code the app uses (`src/shared/aggregate.ts` and `src/shared/widgets.ts`). Create a token under **Account → API tokens** (read-only or read and edit, with an optional expiry):
+The REST API lives at `/api/v1`, with a reference at `/developers` and an OpenAPI 3.1 file at `/api/v1/openapi.json`. It covers workspaces, boards, groups, columns, items, comments, files, time entries, docs, search, automations, dashboards, goals and webhooks. `GET /dashboards/{id}/data` returns the numbers each widget shows, from the same code the app uses (`src/shared/aggregate.ts` and `src/shared/widgets.ts`). Create a token under **Account → API tokens** (read-only or read and edit, with an optional expiry):
 
 ```bash
 curl "https://<your-app>/api/v1/boards/<boardId>/items?where[Status]=Stuck" -H "Authorization: Bearer dw_…"

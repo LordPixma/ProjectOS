@@ -38,11 +38,12 @@ This is the feature set I built against. It was assembled from the core of monda
 | AI board builder (describe it, get columns, groups, views and sample items) | monday AI, ClickUp Brain | ✅ |
 | CSV import with column mapping (auto-creates statuses/options, matches people); CSV export | both | ✅ |
 | Move items across boards (columns mapped by title and type) | monday | ✅ |
+| Timesheets: time per person, item or board by week or month, filters, corrections, CSV export | monday | ✅ |
 | Public read-only share link | monday shareable boards | ✅ |
 
 ## 3. Column types (27)
 
-Supported types: text, long text, status (custom labels with a "done" flag; also used for priority), people, date (optional time), timeline, numbers (unit, decimals, summary), dropdown, tags, checkbox, link, email, phone, rating, progress (from status columns), formula, files (R2), time tracking (start/stop timer), connect boards, mirror (via a connected board), dependency, location, colour, vote, creation log, last updated and item ID.
+Supported types: text, long text, status (custom labels with a "done" flag; also used for priority), people, date (optional time), timeline, numbers (unit, decimals, summary), dropdown, tags, checkbox, link, email, phone, rating, progress (from status columns), formula, files (R2), time tracking (timer and logged time, per person), connect boards, mirror (via a connected board), dependency, location, colour, vote, creation log, last updated and item ID.
 
 | Capability | Status |
 |---|---|

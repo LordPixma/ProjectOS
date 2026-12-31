@@ -13,6 +13,7 @@ import authRoutes from "./routes/auth";
 import workspaceRoutes from "./routes/workspaces";
 import boardRoutes from "./routes/boards";
 import itemRoutes from "./routes/items";
+import timeRoutes from "./routes/time";
 import fileRoutes from "./routes/files";
 import miscRoutes from "./routes/misc";
 import aiRoutes from "./routes/ai";
@@ -63,6 +64,7 @@ app.use("/api/*", async (c, next) => {
 });
 app.route("/api/workspaces", workspaceRoutes);
 app.route("/api/boards", boardRoutes);
+app.route("/api", timeRoutes);
 app.route("/api/items", itemRoutes);
 app.route("/api/files", fileRoutes);
 app.route("/api/ai", aiRoutes);

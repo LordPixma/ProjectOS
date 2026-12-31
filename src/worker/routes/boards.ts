@@ -591,6 +591,8 @@ function csvToValue(col: Column, raw: string, members: { id: string; name: strin
       return { url: raw };
     case "location":
       return { address: raw };
+    case "time_tracking":
+      return null;
     default:
       return raw;
   }

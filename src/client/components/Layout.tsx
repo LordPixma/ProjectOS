@@ -5,7 +5,7 @@ import { NavLink, Outlet, useNavigate, useLocation, Link } from "react-router";
 import {
   Bell, ChevronDown, ChevronRight, FileText, Folder, LayoutDashboard, LogOut, Moon, MoreHorizontal, Plus, Search,
   Settings, Star, Sun, Target, Trash2, User as UserIcon, PanelLeftClose, PanelLeft, Sparkles, FolderPlus, Pencil, Monitor,
-  ListChecks, Inbox, ArrowUpRight, Download, Folders, ChevronsUpDown, Radio, Menu, X,
+  ListChecks, Inbox, ArrowUpRight, Download, Folders, ChevronsUpDown, Radio, Menu, X, Timer,
 } from "lucide-react";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
@@ -106,6 +106,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/my-work": "My work",
   "/inbox": "Inbox",
   "/goals": "Goals",
+  "/time": "Timesheets",
   "/workspace": "Workspace settings",
   "/account": "My profile",
   "/trash": "Archive & trash",
@@ -316,6 +317,7 @@ function Sidebar({ onCollapse, collapseIcon, onCreateBoard }: { onCollapse: () =
         <SideLink to="/inbox" icon={<Inbox size={17} />} badge={unread}>Inbox</SideLink>
         {!guest && (
           <>
+            <SideLink to="/time" icon={<Timer size={17} />}>Timesheets</SideLink>
             <SideLink to="/goals" icon={<Target size={17} />}>Goals</SideLink>
             <SideLink to="/trash" icon={<Trash2 size={17} />}>Archive</SideLink>
             <SideLink to="/workspace" icon={<Settings size={17} />}>Settings</SideLink>

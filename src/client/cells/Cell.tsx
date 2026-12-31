@@ -7,7 +7,7 @@ import { formatDuration, isOverdue, newId, numericValue, optionLabels, PALETTE, 
 import { Avatar, AvatarStack, ColorGrid, Popover } from "../components/ui";
 import { cn, fmtBytes, fmtDate, textOn, timeAgo, todayISO, toISO, fmtRange } from "../lib/util";
 import { api, fileUrl } from "../lib/api";
-import { toastError } from "../lib/toast";
+import { toast, toastError } from "../lib/toast";
 
 export interface CellEnv {
   members: Member[];
@@ -524,7 +524,8 @@ function TimeCell({ item, column, env }: CellProps) {
   const toggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      await api.post(`/items/${item.id}/timer/${column.id}`);
+      const { stopped } = await api.post<{ stopped?: string }>(`/items/${item.id}/timer/${column.id}`);
+      if (stopped) toast(`Stopped your timer on “${stopped}”`);
     } catch (err) { toastError(err); }
   };
   return (

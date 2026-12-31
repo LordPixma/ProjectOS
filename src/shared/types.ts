@@ -540,3 +540,19 @@ export interface DomainEvent {
   push?: PushMessage; // push.deliver only
   at: number;
 }
+
+export interface TimeEntry {
+  id: ID;
+  item_id: ID;
+  column_id: ID;
+  /** null: tracked before entries recorded who did it */
+  user_id: ID | null;
+  started_at: number;
+  /** null while the timer runs */
+  seconds: number | null;
+  note: string | null;
+  item_name: string;
+  board_id: ID;
+  board_name: string;
+  user_name: string | null;
+}

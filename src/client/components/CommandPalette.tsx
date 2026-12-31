@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
-import { Bell, Briefcase, FileText, Home, LayoutDashboard, Plus, Search, Sparkles, Target, Settings, Moon } from "lucide-react";
+import { Bell, Briefcase, FileText, Home, LayoutDashboard, Plus, Search, Sparkles, Target, Settings, Moon, Timer } from "lucide-react";
 import { api } from "../lib/api";
 import { useApp } from "../lib/app";
 import { cn } from "../lib/util";
@@ -62,6 +62,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: "mywork", label: "My work", icon: <Briefcase size={16} />, run: go("/my-work") },
       { id: "inbox", label: "Inbox", icon: <Bell size={16} />, run: go("/inbox") },
       ...(guest ? [] : [
+      { id: "time", label: "Timesheets", icon: <Timer size={16} />, run: go("/time") },
       { id: "goals", label: "Goals", icon: <Target size={16} />, run: go("/goals") },
       { id: "settings", label: "Workspace settings", icon: <Settings size={16} />, run: go("/workspace") },
       { id: "newboard", label: "Create board…", icon: <Plus size={16} />, run: () => { onClose(); window.dispatchEvent(new CustomEvent("dw:create-board")); } },

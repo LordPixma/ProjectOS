@@ -1,7 +1,7 @@
 // Item detail drawer: updates feed (mentions, replies, reactions, pins), all column values,
 // subitems, files and the item's activity log. Live via the board room.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { X, MessageSquare, Info, Paperclip, History, Sparkles, Pin, Trash2, Pencil, Reply, SmilePlus, Copy, Archive, MoreHorizontal, Upload, Download, Eye, Wand2, Link2, CornerDownRight } from "lucide-react";
+import { X, MessageSquare, Info, Paperclip, History, Sparkles, Pin, Trash2, Pencil, Reply, SmilePlus, Copy, Archive, MoreHorizontal, Upload, Download, Eye, Wand2, Link2, CornerDownRight, Timer } from "lucide-react";
 import type { Activity, Column, FileRecord, Item, Update } from "../../shared/types";
 import { useBoardCtx } from "../lib/board";
 import { useApp } from "../lib/app";
@@ -11,10 +11,11 @@ import { toast, toastError } from "../lib/toast";
 import { cn, fmtBytes, timeAgo } from "../lib/util";
 import { Avatar, Dropdown, Icon, InlineEdit, Markdown, MenuDivider, MenuItem, Spinner, Tabs, confirmDialog, EmptyState } from "./ui";
 import { Cell } from "../cells/Cell";
+import { ItemTime } from "./TimeEntries";
 import { useCellEnv } from "../cells/useCellEnv";
 import { COLUMN_TYPE_MAP, valueToText, type ValueContext } from "../../shared/columns";
 
-type Tab = "updates" | "info" | "files" | "activity";
+type Tab = "updates" | "info" | "files" | "time" | "activity";
 const REACTIONS = ["👍", "❤️", "🎉", "😂", "👀", "🙏", "🔥", "✅"];
 
 export function ItemPanel({ itemId, onClose, onOpenItem }: { itemId: string; onClose: () => void; onOpenItem: (id: string) => void }) {
@@ -149,6 +150,7 @@ export function ItemPanel({ itemId, onClose, onOpenItem }: { itemId: string; onC
             { id: "updates", label: <span className="flex items-center gap-1.5"><MessageSquare size={14} /> Updates</span>, count: updates?.filter((u) => !u.parent_id).length },
             { id: "info", label: <span className="flex items-center gap-1.5"><Info size={14} /> Info</span> },
             { id: "files", label: <span className="flex items-center gap-1.5"><Paperclip size={14} /> Files</span>, count: files.length || undefined },
+            ...(b.derived.columns.some((c) => c.type === "time_tracking") ? [{ id: "time" as const, label: <span className="flex items-center gap-1.5"><Timer size={14} /> Time</span> }] : []),
             { id: "activity", label: <span className="flex items-center gap-1.5"><History size={14} /> Activity log</span> },
           ]}
         />
@@ -157,6 +159,7 @@ export function ItemPanel({ itemId, onClose, onOpenItem }: { itemId: string; onC
         {tab === "updates" && <UpdatesTab item={item} updates={updates} setUpdates={setUpdates} />}
         {tab === "info" && <InfoTab item={item} onOpenItem={onOpenItem} />}
         {tab === "files" && <FilesTab item={item} files={files} reload={load} />}
+        {tab === "time" && <ItemTime item={item} />}
         {tab === "activity" && <ActivityTab item={item} />}
       </div>
     </Drawer>
