@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, KeyRound, Plug, Trash2, Upload, Sun, Moon, Monitor } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
+import { DIGEST_DEFAULT, QUIET_DEFAULT, type NotificationPrefs } from "../../shared/prefs";
 import { PushSettings } from "../components/PushSettings";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
@@ -106,6 +107,54 @@ function Preferences() {
         {!config?.emailEnabled && <div className="text-xs text-fg-3">Email delivery isn't configured on this deployment yet (Cloudflare Email Service). In-app notifications still work.</div>}
         <PushSettings />
       </div>
+      <QuietAndDigest set={set} />
+    </div>
+  );
+}
+
+/** The browser's time zone goes along with each change, so times mean the user's own clock. */
+function QuietAndDigest({ set }: { set: (s: NotificationPrefs) => void }) {
+  const { me, config } = useApp();
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const saved = me?.settings?.timezone;
+  const quiet = { ...QUIET_DEFAULT, ...me?.settings?.quiet };
+  const digest = { ...DIGEST_DEFAULT, ...me?.settings?.digest };
+  const change = (p: NotificationPrefs) => set({ ...p, timezone: here });
+  // saved on leaving the field, not at every keystroke
+  const time = (label: string, value: string, on: (v: string) => void) => (
+    <label className="flex items-center gap-2 text-sm text-fg-2">{label}<input key={value} type="time" className="input w-auto h-8" defaultValue={value} onBlur={(e) => e.target.value && e.target.value !== value && on(e.target.value)} /></label>
+  );
+  return (
+    <div className="card p-4 space-y-4">
+      <div className="space-y-3">
+        <Switch checked={quiet.on} onChange={(on) => change({ quiet: { ...quiet, on } })} label="Quiet hours" />
+        <p className="text-xs text-fg-3">No push notifications or emails during these times. They wait in your inbox, and you get one summary when quiet hours end.</p>
+        {quiet.on && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            {time("From", quiet.from, (from) => change({ quiet: { ...quiet, from } }))}
+            {time("to", quiet.to, (to) => change({ quiet: { ...quiet, to } }))}
+            <label className="flex items-center gap-2 text-sm text-fg-2"><input type="checkbox" checked={quiet.weekends} onChange={(e) => change({ quiet: { ...quiet, weekends: e.target.checked } })} /> All weekend too</label>
+          </div>
+        )}
+      </div>
+      {config?.emailEnabled && (
+        <div className="space-y-3 border-t border-line-soft pt-4">
+          <Switch checked={digest.on} onChange={(on) => change({ digest: { ...digest, on } })} label="Daily digest email" />
+          <p className="text-xs text-fg-3">One email with what's due today, overdue and coming up in your name. It replaces separate emails about due dates, and isn't sent when there's nothing to report.</p>
+          {digest.on && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              {time("At", digest.at, (at) => change({ digest: { ...digest, at } }))}
+              <label className="flex items-center gap-2 text-sm text-fg-2"><input type="checkbox" checked={digest.weekends} onChange={(e) => change({ digest: { ...digest, weekends: e.target.checked } })} /> At weekends too</label>
+            </div>
+          )}
+        </div>
+      )}
+      {(quiet.on || digest.on) && (
+        <p className="text-xs text-fg-3">
+          Times are in {(saved ?? here).replace(/_/g, " ")}.{" "}
+          {saved && saved !== here && <button className="text-primary hover:underline" onClick={() => set({ timezone: here })}>Use {here.replace(/_/g, " ")}</button>}
+        </p>
+      )}
     </div>
   );
 }

@@ -177,6 +177,10 @@ They need one secret, a signing key. Without it the switch is hidden. Changing i
 node -e 'const k=require("crypto").generateKeyPairSync("ec",{namedCurve:"P-256"}).privateKey.export({format:"jwk"});process.stdout.write(JSON.stringify({kty:k.kty,crv:k.crv,x:k.x,y:k.y,d:k.d}))' | npx wrangler secret put VAPID_KEY
 ```
 
+### Quiet hours and the daily digest
+
+Both are in **Account → Preferences** and use the person's own time zone. During quiet hours, pushes and emails are kept in `held_notifications`, and the 15-minute cron sends one summary of what's still unread when they end. The digest is one email a day about assigned items that are due, overdue or coming up (`src/worker/lib/digest.ts`); it needs email set up.
+
 ## Claude connector (MCP)
 
 The Worker is also a remote MCP server at `/mcp`, so ProjectOS can be added to Claude (or any MCP client) as a custom connector:

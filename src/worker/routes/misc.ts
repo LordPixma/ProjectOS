@@ -3,10 +3,10 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
 import { all, now, run, toColumn, toItem, qs, parseJSON } from "../lib/db";
-import { visibleBoardIds } from "../lib/perms";
+import { assignedTo } from "../lib/my-work";
+import { requireWorkspace, visibleBoardIds } from "../lib/perms";
 import { embed } from "../lib/ai";
 import { progressColumn, rollup } from "../lib/portfolio";
-import { requireWorkspace } from "../lib/perms";
 
 const r = new Hono<AppEnv>();
 
@@ -87,37 +87,7 @@ r.get("/portfolio", async (c) => {
   return c.json(rollup(boards, columns, items, doneAt));
 });
 
-r.get("/my-work", async (c) => {
-  const uid = c.get("user").id;
-  const boardIds = await visibleBoardIds(c.env, uid);
-  if (!boardIds.length) return c.json({ items: [], columns: [], boards: [] });
-  const items: ReturnType<typeof toItem>[] = [];
-  const columns: ReturnType<typeof toColumn>[] = [];
-  const boards: { id: string; name: string; workspace_id: string }[] = [];
-  for (let i = 0; i < boardIds.length; i += 80) {
-    const chunk = boardIds.slice(i, i + 80);
-    const cols = (await all(c.env.DB, `SELECT * FROM columns WHERE board_id IN (${qs(chunk.length)})`, ...chunk)).map(toColumn);
-    columns.push(...cols);
-    const peopleCols = cols.filter((x) => x.type === "people");
-    if (!peopleCols.length) continue;
-    // json_each over the people column's ids array, matching me
-    const rows = await all(
-      c.env.DB,
-      `SELECT DISTINCT i.*, b.name AS board_name, g.name AS group_name FROM items i
-         JOIN boards b ON b.id = i.board_id JOIN groups_ g ON g.id = i.group_id
-         JOIN columns col ON col.board_id = i.board_id AND col.type = 'people'
-         JOIN json_each(json_extract(i.vals, '$."' || col.id || '".ids')) j
-        WHERE i.board_id IN (${qs(chunk.length)}) AND i.deleted_at IS NULL AND i.archived_at IS NULL AND j.value = ?
-        LIMIT 1000`,
-      ...chunk,
-      uid,
-    );
-    items.push(...rows.map(toItem));
-    boards.push(...(await all<{ id: string; name: string; workspace_id: string }>(c.env.DB, `SELECT id, name, workspace_id FROM boards WHERE id IN (${qs(chunk.length)})`, ...chunk)));
-  }
-  const usedBoards = new Set(items.map((i) => i.board_id));
-  return c.json({ items, columns: columns.filter((c) => usedBoards.has(c.board_id)), boards: boards.filter((b) => usedBoards.has(b.id)) });
-});
+r.get("/my-work", async (c) => c.json(await assignedTo(c.env, c.get("user").id)));
 
 // ---- Search ----
 r.get("/search", async (c) => {

@@ -110,6 +110,14 @@ export async function queuePush(env: Env, rows: Notification[]) {
   }
 }
 
+/** After quiet hours: the notification itself if there's one, otherwise how many there are. */
+export async function queueSummaryPush(env: Env, userId: string, unread: Pick<Notification, "id" | "type" | "text" | "board_id" | "item_id">[], at: number) {
+  if (unread.length === 1) return queuePush(env, [{ ...unread[0], user_id: userId, created_at: at } as Notification]);
+  if (!env.VAPID_KEY || !(await first(env.DB, "SELECT 1 FROM push_subscriptions WHERE user_id = ?", userId))) return;
+  const push: PushMessage = { userId, attempt: 1, id: unread[0].id, title: `${unread.length} notifications while you were away`, body: unread.slice(0, 3).map((n) => n.text.replace(/^⏰ /, "").slice(0, 90)).join("\n"), url: "/inbox" };
+  await env.EVENTS.send({ type: "push.deliver", workspaceId: "", boardId: "", push, at });
+}
+
 /** Waits before each new try at a device whose push service was busy: 1 min, 10 min, 1 h. */
 const RETRY_SECONDS = [60, 600, 3600];
 

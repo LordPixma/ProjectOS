@@ -1,10 +1,12 @@
 import type { Env } from "../env";
 import type { Notification } from "../../shared/types";
 import { newId } from "../../shared/columns";
-import { all, first, now, parseJSON, qs, toBoard } from "./db";
+import { all, first, now, qs, toBoard } from "./db";
 import { boardRole } from "./perms";
 import { publish } from "../realtime";
 import { queuePush } from "./push";
+import { prefsOf } from "./prefs";
+import { isQuiet } from "../../shared/prefs";
 
 export interface NotifyInput {
   userIds: string[];
@@ -44,8 +46,17 @@ export async function notify(env: Env, n: NotifyInput) {
     ),
   );
   await Promise.all(rows.map((r) => publish(env, `user:${r.user_id}`, { t: "notification", notification: r })));
-  await queuePush(env, rows).catch((err) => console.warn("push not queued", String(err)));
-  if (n.email) await emailUsers(env, targets, `${env.APP_NAME}: ${n.text.slice(0, 80)}`, n.text, n.boardId && n.itemId ? `/boards/${n.boardId}?item=${n.itemId}` : "/inbox");
+  // devices and email wait for the end of a person's quiet hours; the inbox doesn't
+  const people = (await all<{ id: string; email: string; settings: string }>(env.DB, `SELECT id, email, settings FROM users WHERE id IN (${qs(targets.length)})`, ...targets)).map((u) => ({ ...u, prefs: prefsOf(u.settings) }));
+  const quiet = new Set(people.filter((u) => isQuiet(u.prefs, t)).map((u) => u.id));
+  // the digest already lists what's due
+  const wantsEmail = (u: (typeof people)[number]) => !!n.email && u.prefs.emailNotifications !== false && !(n.type === "due" && u.prefs.digest?.on);
+  const held = n.type === "reaction" ? [] : rows.filter((r) => quiet.has(r.user_id));
+  if (held.length) await env.DB.batch(held.map((r) => env.DB.prepare("INSERT INTO held_notifications (notification_id, user_id, email) VALUES (?, ?, ?)").bind(r.id, r.user_id, wantsEmail(people.find((u) => u.id === r.user_id)!) ? 1 : 0)));
+  const awake = rows.filter((r) => !quiet.has(r.user_id));
+  if (awake.length) await queuePush(env, awake).catch((err) => console.warn("push not queued", String(err)));
+  const to = people.filter((u) => !quiet.has(u.id) && wantsEmail(u)).map((u) => u.email);
+  if (to.length) await sendEmail(env, to, `${env.APP_NAME}: ${n.text.slice(0, 80)}`, n.text, n.boardId && n.itemId ? `/boards/${n.boardId}?item=${n.itemId}` : "/inbox");
   return rows;
 }
 
@@ -91,13 +102,6 @@ export async function sendEmail(env: Env, to: string | string[], subject: string
     }
   }
   return results.some((r) => r.status === "fulfilled");
-}
-
-async function emailUsers(env: Env, userIds: string[], subject: string, text: string, linkPath?: string) {
-  if (!env.EMAIL_FROM) return;
-  const users = await all<{ email: string; settings: string }>(env.DB, `SELECT email, settings FROM users WHERE id IN (${qs(userIds.length)})`, ...userIds);
-  const to = users.filter((u) => parseJSON<{ emailNotifications?: boolean }>(u.settings, {}).emailNotifications !== false).map((u) => u.email);
-  if (to.length) await sendEmail(env, to, subject, text, linkPath);
 }
 
 /** Extract @mentions: the editor encodes them as @[Name](user:ID). */

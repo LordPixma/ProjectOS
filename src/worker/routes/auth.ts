@@ -9,6 +9,7 @@ import { track } from "../lib/events";
 import { sendEmail } from "../lib/notify";
 import { connections, revokeAllGrants } from "../oauth";
 import { joinWorkspace } from "../lib/perms";
+import { PrefsSchema } from "../lib/prefs";
 import { pushTo, vapidPublicKey, type Subscription } from "../lib/push";
 
 const r = new Hono<AppEnv>();
@@ -79,7 +80,7 @@ r.get("/me", async (c) => {
 
 r.patch("/me", requireAuth, async (c) => {
   const body = z
-    .object({ name: z.string().min(1).max(100).optional(), title: z.string().max(100).nullable().optional(), color: z.string().max(20).optional(), settings: z.record(z.string(), z.unknown()).optional() })
+    .object({ name: z.string().min(1).max(100).optional(), title: z.string().max(100).nullable().optional(), color: z.string().max(20).optional(), settings: PrefsSchema.loose().optional() })
     .parse(await c.req.json());
   const u = c.get("user");
   if (body.name) await run(c.env.DB, "UPDATE users SET name = ? WHERE id = ?", body.name, u.id);

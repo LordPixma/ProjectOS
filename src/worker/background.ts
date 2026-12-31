@@ -7,6 +7,7 @@ import { executeAction, finishRun, runAutomationsForEvent, runScheduledAutomatio
 import { embedMany, itemToText } from "./lib/ai";
 import { notify } from "./lib/notify";
 import { deliverPush } from "./lib/push";
+import { releaseHeld, sendDigests } from "./lib/digest";
 import { newId, statusLabel } from "../shared/columns";
 import type { Waiter } from "./lib/events";
 
@@ -146,8 +147,9 @@ export async function handleScheduled(controller: ScheduledController, env: Env,
     await purgeDeleted(env, t - 30 * 86400000);
     return;
   }
-  // every 15 minutes: only act on the first tick of each hour for hour-based triggers
-  if (new Date(t).getUTCMinutes() < 15) await runScheduledAutomations(env, ctx, t);
+  // every 15 minutes; automations are set by the hour, so they run on its first tick
+  const results = await Promise.allSettled([releaseHeld(env, t), sendDigests(env, t), new Date(t).getUTCMinutes() < 15 ? runScheduledAutomations(env, ctx, t) : undefined]);
+  for (const r of results) if (r.status === "rejected") console.error("scheduled run failed", String(r.reason));
 }
 
 /** Daily: permanently remove items deleted more than 30 days ago (the Trash window), with their R2 files. */

@@ -124,4 +124,5 @@ Supported types: text, long text, status (custom labels with a "done" flag; also
 - ✅ Code-split SPA (main bundle about 110 KB gzipped), served from Workers Static Assets.
 - ✅ Installable app (PWA) for iPhone, Android and desktop: home-screen icon, full screen, phone tab bar, unread count on the icon where supported, opens without a connection. See the README.
 - ✅ Push notifications per device for mentions, replies, assignments, due dates, invites and automations.
+- Quiet hours with one summary when they end, and a daily digest email, in each person's time zone
 - ⏭️ Editing while offline, app store versions, multi-language UI.

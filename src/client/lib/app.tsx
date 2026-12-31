@@ -1,5 +1,6 @@
 // Global app state: session, workspaces, sidebar tree, members, notifications.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { NotificationPrefs } from "../../shared/prefs";
 import type { BoardSummary, Dashboard, Doc, Folder, Member, Notification, Team, User, Workspace } from "../../shared/types";
 import { api, ApiError } from "./api";
 import { useNavigate } from "react-router";
@@ -9,7 +10,7 @@ import { useRoom } from "./realtime";
 import { toast } from "./toast";
 
 export interface Me extends User {
-  settings: { theme?: "light" | "dark" | "system"; emailNotifications?: boolean; [k: string]: unknown };
+  settings: NotificationPrefs & { theme?: "light" | "dark" | "system"; [k: string]: unknown };
 }
 
 export interface Tree {
