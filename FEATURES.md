@@ -1,6 +1,6 @@
 # ProjectOS feature set
 
-This is the feature set I built against. It was assembled from the core of monday.com Work Management and ClickUp, with ideas from Asana, Notion and Airtable. Every row is marked:
+This is the feature set ProjectOS is built against. It was assembled from the core of monday.com Work Management and ClickUp, with ideas from Asana, Notion and Airtable. Every row is marked:
 
 - ✅ built and working in this repo
 - 🟡 partly built

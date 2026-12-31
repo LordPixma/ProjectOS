@@ -1,6 +1,7 @@
 {
   "name": "projectos",
   "private": true,
+  "license": "MIT",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -9,9 +10,10 @@
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc -b",
-    "db:migrate:local": "wrangler d1 migrations apply daywin-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply daywin-db --remote",
-    "cf-typegen": "wrangler types"
+    "db:migrate:local": "node scripts/wrangler.mjs d1 migrations apply DB --local",
+    "db:migrate:remote": "node scripts/wrangler.mjs d1 migrations apply DB --remote",
+    "wrangler": "node scripts/wrangler.mjs",
+    "cf-typegen": "npm run wrangler -- types"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.5.0",

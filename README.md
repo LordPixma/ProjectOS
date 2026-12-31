@@ -2,7 +2,7 @@
 
 ProjectOS is a work-management platform in the style of monday.com and ClickUp. It is built to run entirely on Cloudflare: the Worker serves the API and the React app, and everything else runs on Cloudflare's own services.
 
-The app was first called Daywin. The Worker, database, bucket, queues and search index keep that name, as do the `daywin:read` and `daywin:write` connector permissions and the `dw_` token prefix, because renaming them would lose data or cut off existing connections.
+ProjectOS is an independent project. It isn't affiliated with monday.com, ClickUp or the other products it's compared with.
 
 - **Boards:** typed columns, groups and subitems.
 - **Views:** eight kinds, from tables and kanbans to timelines and workload.
@@ -49,7 +49,7 @@ See **[FEATURES.md](FEATURES.md)** for the full feature set and how it compares 
 | Workers AI | Llama 3.3 70B (text), BGE base (embeddings) |
 | AI Gateway | Optional caching, logging and rate limits for AI calls (`AI_GATEWAY_ID`) |
 | Vectorize | Item embeddings for semantic search and RAG |
-| Analytics Engine | Event analytics (`daywin_events` dataset) |
+| Analytics Engine | Event analytics (`projectos_events` dataset) |
 | Rate Limiting | `AUTH_LIMITER` (10/min) and `API_LIMITER` (600/min) |
 | Email Service (`send_email`) | Notification email; off while `EMAIL_FROM` is empty |
 | Turnstile | Bot protection on signup and public forms (optional) |
@@ -81,10 +81,16 @@ Other scripts: `npm run typecheck`, `npm run build`, `npm run cf-typegen`.
    npx wrangler login
    ```
 
-2. Create the resources and paste the printed IDs into `wrangler.jsonc` (D1 `database_id`, KV `id`):
+2. Copy the settings file. Your copy isn't in git, so your IDs and addresses stay out of the repository, and every `npm run` command uses it instead of `wrangler.jsonc`:
 
    ```bash
-   npx wrangler d1 create daywin-db
+   cp wrangler.jsonc wrangler.local.jsonc
+   ```
+
+3. Create the resources. The first two print an ID: put them in `wrangler.local.jsonc`, the database's as `database_id` and the namespace's as `id` in both KV entries. If a command offers to add the resource to your config, say no, because it's already there.
+
+   ```bash
+   npx wrangler d1 create projectos-db
    ```
 
    ```bash
@@ -92,50 +98,52 @@ Other scripts: `npm run typecheck`, `npm run build`, `npm run cf-typegen`.
    ```
 
    ```bash
-   npx wrangler r2 bucket create daywin-files
+   npx wrangler r2 bucket create projectos-files
    ```
 
    ```bash
-   npx wrangler queues create daywin-events
+   npx wrangler queues create projectos-events
    ```
 
    ```bash
-   npx wrangler queues create daywin-events-dlq
+   npx wrangler queues create projectos-events-dlq
    ```
 
    ```bash
-   npx wrangler vectorize create daywin-items --dimensions=768 --metric=cosine
+   npx wrangler vectorize create projectos-items --dimensions=768 --metric=cosine
    ```
 
    ```bash
-   npx wrangler vectorize create-metadata-index daywin-items --property-name=workspace_id --type=string
+   npx wrangler vectorize create-metadata-index projectos-items --property-name=workspace_id --type=string
    ```
 
-3. Apply the database schema:
+4. Create the database tables:
 
    ```bash
    npm run db:migrate:remote
    ```
 
-4. Deploy (builds the SPA and the Worker, then uploads both):
+5. Deploy (builds the app and the Worker, then uploads both):
 
    ```bash
    npm run deploy
    ```
 
-5. Optional settings in `wrangler.jsonc` → `vars`, or as secrets:
-   - `APP_URL`: public URL, used in email links.
-   - `EMAIL_FROM`: a sender on a domain onboarded to Cloudflare Email Sending. This turns on email notifications. The live deployment sends from `notifications@odekunle.com` (odekunle.com is onboarded). Emails go out for @mentions, assignments, "due today" reminders, workspace invites to new addresses, and the automation "send email" action. Each recipient gets a separate message, users can turn emails off in Account settings, and invite emails are capped at 25 per user per day. Delivery shows up under Email Service > Email Sending > Activity in the Cloudflare dashboard. In local dev the binding is simulated: messages are logged and saved under `.wrangler/tmp/email`.
-   - `TURNSTILE_SITE_KEY` (var) and `TURNSTILE_SECRET` (secret) protect signup and public forms. The live deployment uses the "Daywin" Turnstile widget (managed mode, hostname `projects.odekunle.com`). Add any new hostname to that widget under Turnstile in the Cloudflare dashboard. To set or rotate the secret:
+6. Put the address it prints in `wrangler.local.jsonc` as `APP_URL` and run `npm run deploy` again. Links in emails, calendars and the Claude connector use it. Then open the app and sign up. Anyone who has the address can sign up too; each person starts with a workspace of their own.
 
-     ```bash
-     npx wrangler secret put TURNSTILE_SECRET
-     ```
+To update later, pull the changes and run steps 4 and 5 again.
 
-     With no secret set, the server skips the check. In local dev, put Cloudflare's always-pass test keys in `.dev.vars` (`TURNSTILE_SITE_KEY=1x00000000000000000000AA`, `TURNSTILE_SECRET=1x0000000000000000000000000000000AA`), or set `TURNSTILE_SITE_KEY=` to hide the widget, because the real key only works on the listed hostname.
+### Optional settings
 
-   - `AI_GATEWAY_ID`: route AI calls through an AI Gateway.
-   - `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`: put the app behind Cloudflare Access for SSO.
+These go in `wrangler.local.jsonc` → `vars`. Secrets are set with `npm run wrangler -- secret put NAME`, never in a file that's in git.
+
+- **Your own domain**: replace `workers_dev` with a `routes` entry, as shown in the file, and change `APP_URL` to match. The domain has to be on your Cloudflare account.
+- **Email** (`EMAIL_FROM`): a sender on a domain set up for Cloudflare Email Sending. It turns on password resets, workspace invites, and notification emails for mentions, assignments and due dates. Users can turn theirs off, and invite emails are capped at 25 per user per day. In local dev, messages are logged and saved under `.wrangler/tmp/email`.
+- **Bot protection** (`TURNSTILE_SITE_KEY`, and the secret `TURNSTILE_SECRET`): a Turnstile widget for signup and public forms, with your hostname added to it. Without the secret, the check is skipped. For local dev, put Cloudflare's always-pass test keys in `.dev.vars`: `TURNSTILE_SITE_KEY=1x00000000000000000000AA` and `TURNSTILE_SECRET=1x0000000000000000000000000000000AA`.
+- **Push notifications** (secret `VAPID_KEY`): see [Push notifications](#push-notifications).
+- **Google Calendar and Outlook**: see [Due dates in calendars](#due-dates-in-calendars).
+- **AI Gateway** (`AI_GATEWAY_ID`): sends AI calls through a gateway for caching, logs and limits.
+- **Cloudflare Access** (`ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`): single sign-on.
 
 Durable Object migrations, Queue consumers, Workflows, cron triggers and rate limits are all declared in `wrangler.jsonc` and are created on deploy.
 
@@ -182,8 +190,8 @@ To turn on **Google Calendar**:
 4. Save both values:
 
    ```bash
-   npx wrangler secret put GOOGLE_CLIENT_ID
-   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   npm run wrangler -- secret put GOOGLE_CLIENT_ID
+   npm run wrangler -- secret put GOOGLE_CLIENT_SECRET
    ```
 
 To turn on **Outlook**:
@@ -193,8 +201,8 @@ To turn on **Outlook**:
 3. Under **Certificates & secrets**, create a client secret. It expires, so note the date. Save the application ID and the secret's value:
 
    ```bash
-   npx wrangler secret put MICROSOFT_CLIENT_ID
-   npx wrangler secret put MICROSOFT_CLIENT_SECRET
+   npm run wrangler -- secret put MICROSOFT_CLIENT_ID
+   npm run wrangler -- secret put MICROSOFT_CLIENT_SECRET
    ```
 
 Sign-in tokens are stored encrypted with a key made from the client secret, so people connect again after it changes.
@@ -210,7 +218,7 @@ People turn them on per device, in the Inbox or under Account → Preferences. `
 They need one secret, a signing key. Without it the switch is hidden. Changing it later makes each device subscribe again the next time the app is opened there.
 
 ```bash
-node -e 'const k=require("crypto").generateKeyPairSync("ec",{namedCurve:"P-256"}).privateKey.export({format:"jwk"});process.stdout.write(JSON.stringify({kty:k.kty,crv:k.crv,x:k.x,y:k.y,d:k.d}))' | npx wrangler secret put VAPID_KEY
+node -e 'const k=require("crypto").generateKeyPairSync("ec",{namedCurve:"P-256"}).privateKey.export({format:"jwk"});process.stdout.write(JSON.stringify({kty:k.kty,crv:k.crv,x:k.x,y:k.y,d:k.d}))' | npm run wrangler -- secret put VAPID_KEY
 ```
 
 ### Quiet hours and the daily digest
@@ -237,3 +245,9 @@ curl "https://<your-app>/api/v1/boards/<boardId>/items?where[Status]=Stuck" -H "
 Every endpoint is one entry in `src/worker/routes/v1.ts`. That entry sets up the route, checks the input and writes the documentation, so adding an entry is all a new endpoint needs. The unversioned routes under `/api` belong to the app itself and can change without notice.
 
 Webhooks are signed with HMAC-SHA256 (`X-ProjectOS-Signature`) and retried five times over about nine hours if the receiver doesn't answer with a 2xx.
+
+The `daywin:read` and `daywin:write` connector permissions and the `dw_` token prefix come from the app's first name, Daywin. They stay because existing connections and tokens depend on them.
+
+## License
+
+[MIT](LICENSE)

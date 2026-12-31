@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  // The Worker and its resources keep the app's first name, Daywin: renaming a Worker creates a new, empty one.
-  "name": "daywin",
+  // Copy this file to wrangler.local.jsonc (not in git) and put your own IDs and addresses there. See the README.
+  "name": "projectos",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -13,39 +13,39 @@
     "binding": "ASSETS"
   },
 
-  // Custom domain (Cloudflare creates the DNS record and certificate). workers.dev is off.
-  "routes": [{ "pattern": "projects.odekunle.com", "custom_domain": true }],
-  "workers_dev": false,
+  // Served on <name>.<your subdomain>.workers.dev. For your own domain, set workers_dev to false and add:
+  // "routes": [{ "pattern": "projects.example.com", "custom_domain": true }],
+  "workers_dev": true,
   "preview_urls": false,
 
   "observability": { "enabled": true },
 
   "vars": {
     "APP_NAME": "ProjectOS",
-    "APP_URL": "https://projects.odekunle.com",
-    "EMAIL_FROM": "notifications@odekunle.com",
+    "APP_URL": "",
+    "EMAIL_FROM": "",
     "AI_TEXT_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "AI_EMBED_MODEL": "@cf/baai/bge-base-en-v1.5",
     "AI_GATEWAY_ID": "",
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": "",
-    "TURNSTILE_SITE_KEY": "0x4AAAAAAG5fAjhTcR_tLtZi"
+    "TURNSTILE_SITE_KEY": ""
   },
 
   // Primary relational store
   "d1_databases": [
-    { "binding": "DB", "database_name": "daywin-db", "database_id": "635e5192-c8b3-4677-bb7f-16ac3b761fae", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "projectos-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
   ],
 
   // Sessions, caches, rate-limit-free fast lookups
   "kv_namespaces": [
-    { "binding": "KV", "id": "3d9d73fe03d04bb2b301e70e137f5eb6" },
+    { "binding": "KV", "id": "00000000000000000000000000000000" },
     // Same namespace under the name the OAuth library expects (keys: client:, grant:, token:)
-    { "binding": "OAUTH_KV", "id": "3d9d73fe03d04bb2b301e70e137f5eb6" }
+    { "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }
   ],
 
   // File attachments, avatars, exports
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "daywin-files" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "projectos-files" }],
 
   // Realtime rooms (per board / per user / per doc) using WebSocket Hibernation
   "durable_objects": {
@@ -55,22 +55,22 @@
 
   // Domain-event bus: automations, notifications, search indexing, webhooks, emails
   "queues": {
-    "producers": [{ "binding": "EVENTS", "queue": "daywin-events" }],
-    "consumers": [{ "queue": "daywin-events", "max_batch_size": 25, "max_batch_timeout": 2, "max_retries": 3, "dead_letter_queue": "daywin-events-dlq" }]
+    "producers": [{ "binding": "EVENTS", "queue": "projectos-events" }],
+    "consumers": [{ "queue": "projectos-events", "max_batch_size": 25, "max_batch_timeout": 2, "max_retries": 3, "dead_letter_queue": "projectos-events-dlq" }]
   },
 
   // Durable, multi-step automation runs (supports "wait N days" actions)
-  "workflows": [{ "name": "daywin-automation", "binding": "AUTOMATION_WORKFLOW", "class_name": "AutomationWorkflow" }],
+  "workflows": [{ "name": "projectos-automation", "binding": "AUTOMATION_WORKFLOW", "class_name": "AutomationWorkflow" }],
 
   // Due-date reminders, "date arrives" + recurring automations, daily digests
   "triggers": { "crons": ["*/15 * * * *", "0 7 * * *"] },
 
   // Workers AI + Vectorize semantic search
   "ai": { "binding": "AI", "remote": true },
-  "vectorize": [{ "binding": "VECTORS", "index_name": "daywin-items", "remote": true }],
+  "vectorize": [{ "binding": "VECTORS", "index_name": "projectos-items", "remote": true }],
 
   // Usage analytics
-  "analytics_engine_datasets": [{ "binding": "ANALYTICS", "dataset": "daywin_events" }],
+  "analytics_engine_datasets": [{ "binding": "ANALYTICS", "dataset": "projectos_events" }],
 
   // Brute-force protection on auth + public forms
   "ratelimits": [
