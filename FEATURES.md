@@ -121,4 +121,5 @@ Supported types: text, long text, status (custom labels with a "done" flag; also
 - ✅ Rate limiting, PBKDF2 password hashing, HttpOnly session cookies stored as hashed tokens in KV, per-board permission checks on every endpoint. Uploaded HTML and SVG are forced to download.
 - ✅ Code-split SPA (main bundle about 110 KB gzipped), served from Workers Static Assets.
 - ✅ Installable app (PWA) for iPhone, Android and desktop: home-screen icon, full screen, phone tab bar, unread count on the icon where supported, opens without a connection. See the README.
-- ⏭️ Push notifications, editing while offline, app store versions, multi-language UI.
+- ✅ Push notifications per device for mentions, replies, assignments, due dates, invites and automations.
+- ⏭️ Editing while offline, app store versions, multi-language UI.

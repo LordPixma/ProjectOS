@@ -8,6 +8,7 @@ import { HTTPException } from "hono/http-exception";
 import { track } from "../lib/events";
 import { sendEmail } from "../lib/notify";
 import { connections, revokeAllGrants } from "../oauth";
+import { pushTo, vapidPublicKey, type Subscription } from "../lib/push";
 
 const r = new Hono<AppEnv>();
 
@@ -31,6 +32,7 @@ r.get("/config", (c) =>
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY || null,
     accessEnabled: !!(c.env.ACCESS_AUD && c.env.ACCESS_TEAM_DOMAIN),
     emailEnabled: !!c.env.EMAIL_FROM,
+    pushKey: vapidPublicKey(c.env),
   }),
 );
 
@@ -101,6 +103,7 @@ r.post("/password", requireSession, async (c) => {
 async function setPassword(env: AppEnv["Bindings"], userId: string, password: string) {
   // sessions store their start time in ms; one ms later so this request's new session survives
   await run(env.DB, "UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?", await hashPassword(password), now() - 1, userId);
+  await run(env.DB, "DELETE FROM push_subscriptions WHERE user_id = ?", userId); // signed-out devices stop getting notifications; this one signs up again by itself
   await revokeAllGrants(env, userId); // disconnect apps too: whoever knew the old password may have added one
 }
 
@@ -142,6 +145,47 @@ r.post("/reset", async (c) => {
   await createSession(c, u!.id);
   track(c.env, "password_reset");
   return c.json({ user: u });
+});
+
+// ---- Push notifications: one subscription per device ----
+/** Browsers get their address from one of these. Checked so an account can't point our requests elsewhere. */
+const PUSH_HOSTS = /\.(googleapis\.com|google\.com|mozilla\.com|windows\.com|apple\.com)$/;
+const MAX_DEVICES = 20;
+const PushBody = z.object({
+  endpoint: z.string().max(1000).url().refine((s) => { const u = new URL(s); return u.protocol === "https:" && !u.port && PUSH_HOSTS.test(u.hostname); }, "This browser's push service isn't supported"),
+  keys: z.object({ p256dh: z.string().regex(/^[\w-]{87}$/), auth: z.string().regex(/^[\w-]{22}$/) }),
+});
+
+r.post("/push", requireSession, async (c) => {
+  if (!c.env.VAPID_KEY) badRequest("Push notifications aren't set up on this server");
+  const { endpoint, keys } = PushBody.parse(await c.req.json());
+  const uid = c.get("user").id;
+  await run(
+    c.env.DB,
+    "INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth",
+    newId("push_"), uid, endpoint, keys.p256dh, keys.auth, now(),
+  );
+  await run(c.env.DB, "DELETE FROM push_subscriptions WHERE user_id = ? AND id NOT IN (SELECT id FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC LIMIT ?)", uid, uid, MAX_DEVICES);
+  return c.json({ ok: true });
+});
+
+r.post("/push/test", requireSession, async (c) => {
+  await limit(c, "push-test");
+  const { endpoint } = z.object({ endpoint: z.string().max(1000) }).parse(await c.req.json());
+  const uid = c.get("user").id;
+  const sub = await first<Subscription>(c.env.DB, "SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE endpoint = ? AND user_id = ?", endpoint, uid);
+  if (!sub || !c.env.VAPID_KEY) badRequest("Notifications aren't on for this device");
+  const unread = (await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL", uid))?.n ?? 0;
+  const result = await pushTo(c.env, sub!, { title: "Notifications are on", body: "This is how ProjectOS will reach you on this device.", url: "/inbox", unread, test: true });
+  if (result === "gone") await run(c.env.DB, "DELETE FROM push_subscriptions WHERE id = ?", sub!.id);
+  if (result !== "ok") badRequest("The device's push service didn't accept the message. Turn notifications off and on again, then retry.");
+  return c.json({ ok: true });
+});
+
+r.post("/push/remove", requireSession, async (c) => {
+  const { endpoint } = z.object({ endpoint: z.string().max(1000) }).parse(await c.req.json());
+  await run(c.env.DB, "DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?", endpoint, c.get("user").id);
+  return c.json({ ok: true });
 });
 
 // ---- Connected apps (Claude and other MCP clients) ----

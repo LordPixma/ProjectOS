@@ -5,6 +5,7 @@ import { Bell, CheckCheck, Trash2, AtSign, UserPlus, MessageSquare, Clock, Workf
 import type { Notification } from "../../shared/types";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
+import { PushSuggestion } from "../components/PushSettings";
 import { useOnResume } from "../lib/pwa";
 import { toastError } from "../lib/toast";
 import { cn, timeAgo } from "../lib/util";
@@ -55,11 +56,12 @@ export default function Inbox() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-[860px] mx-auto px-8 py-8">
+      <div className="max-w-[860px] mx-auto px-4 sm:px-8 py-8">
         <div className="flex items-center gap-3 mb-4">
           <h1 className="text-2xl font-semibold flex-1">Inbox</h1>
           <button className="btn-outline" disabled={!unreadCount} onClick={() => mark("all")}><CheckCheck size={15} /> Mark all as read</button>
         </div>
+        <PushSuggestion />
         <Tabs className="mb-4" value={tab} onChange={setTab} tabs={[{ id: "all", label: "All" }, { id: "unread", label: "Unread", count: unreadCount || undefined }, { id: "mentions", label: "I was mentioned" }]} />
         {!list ? (
           <div className="flex justify-center py-10"><Spinner /></div>
@@ -73,7 +75,7 @@ export default function Inbox() {
               const actor = userById(n.actor_id);
               return (
                 <div key={n.id} className={cn("flex gap-3 px-4 py-3 group cursor-pointer hover:bg-surface-2", !n.read_at && "bg-primary-soft/40")} onClick={() => open(n)}>
-                  <div className="relative shrink-0">
+                  <div className="relative shrink-0 self-start">
                     <Avatar user={actor ?? { name: "⚙" }} size={36} />
                     <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center border-2 border-surface">{ICON[n.type] ?? <Bell size={11} />}</span>
                   </div>

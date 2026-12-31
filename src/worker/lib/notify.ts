@@ -3,6 +3,7 @@ import type { Notification } from "../../shared/types";
 import { newId } from "../../shared/columns";
 import { all, now, parseJSON, qs } from "./db";
 import { publish } from "../realtime";
+import { queuePush } from "./push";
 
 export interface NotifyInput {
   userIds: string[];
@@ -41,6 +42,7 @@ export async function notify(env: Env, n: NotifyInput) {
     ),
   );
   await Promise.all(rows.map((r) => publish(env, `user:${r.user_id}`, { t: "notification", notification: r })));
+  await queuePush(env, rows).catch((err) => console.warn("push not queued", String(err)));
   if (n.email) await emailUsers(env, targets, `${env.APP_NAME}: ${n.text.slice(0, 80)}`, n.text, n.boardId && n.itemId ? `/boards/${n.boardId}?item=${n.itemId}` : "/inbox");
   return rows;
 }

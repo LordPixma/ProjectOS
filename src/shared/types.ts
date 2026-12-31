@@ -499,6 +499,17 @@ export interface PresenceEntry {
 }
 
 // ---- Domain events (Queue) ---------------------------------------------
+/** A notification on its way to someone's devices. */
+export interface PushMessage {
+  userId: ID;
+  id: ID; // of the notification
+  title: string;
+  body: string;
+  url: string;
+  attempt: number;
+  only?: ID[]; // retries: just the devices that didn't get it
+}
+
 export interface DomainEvent {
   type:
     | "item.created"
@@ -509,7 +520,8 @@ export interface DomainEvent {
     | "form.submitted"
     | "column.changed"
     | "board.index" // internal: (re)embed every item on a board after bulk creation
-    | "webhook.deliver"; // internal: one webhook delivery (first test, or a retry)
+    | "webhook.deliver" // internal: one webhook delivery (first test, or a retry)
+    | "push.deliver"; // internal: one notification to a person's devices
   workspaceId: ID;
   boardId: ID;
   itemId?: ID;
@@ -523,5 +535,6 @@ export interface DomainEvent {
   parentId?: ID | null;
   depth?: number; // automation chain depth (loop guard)
   webhook?: { id: ID; delivery: ID; event: string; body: string; attempt: number }; // webhook.deliver only
+  push?: PushMessage; // push.deliver only
   at: number;
 }

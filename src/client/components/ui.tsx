@@ -301,7 +301,7 @@ export function EmojiGrid({ onPick }: { onPick: (e: string) => void }) {
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode }) {
   return (
     <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-      <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className={cn("relative w-9 h-5 rounded-full transition-colors", checked ? "bg-primary" : "bg-line")}>
+      <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className={cn("relative shrink-0 w-9 h-5 rounded-full transition-colors", checked ? "bg-primary" : "bg-line")}>
         <span className={cn("absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform shadow", checked && "translate-x-4")} />
       </button>
       {label && <span className="text-sm">{label}</span>}

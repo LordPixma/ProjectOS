@@ -2,7 +2,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { BoardSummary, Dashboard, Doc, Folder, Member, Notification, Team, User, Workspace } from "../../shared/types";
 import { api, ApiError } from "./api";
-import { useOnResume } from "./pwa";
+import { useNavigate } from "react-router";
+import { serviceWorker, useOnResume } from "./pwa";
+import { removeDevice, syncDevice } from "./push";
 import { useRoom } from "./realtime";
 import { toast } from "./toast";
 
@@ -24,7 +26,7 @@ interface AppCtx {
   loading: boolean;
   /** the server didn't answer, so we don't know whether you're signed in */
   unreachable: boolean;
-  config: { appName: string; turnstileSiteKey: string | null; accessEnabled: boolean; emailEnabled: boolean } | null;
+  config: { appName: string; turnstileSiteKey: string | null; accessEnabled: boolean; emailEnabled: boolean; pushKey: string | null } | null;
   workspaces: Workspace[];
   workspace: Workspace | null;
   setWorkspaceId: (id: string) => void;
@@ -122,6 +124,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshMembers().catch(() => undefined);
   }, [me, wsId, refreshTree, refreshMembers]);
 
+  // Push notifications: keep this device's subscription current, and open what a tapped notification points to.
+  const nav = useNavigate();
+  useEffect(() => {
+    if (me?.id && config?.pushKey) void syncDevice(me.id, config.pushKey);
+  }, [me?.id, config?.pushKey]);
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const on = (e: MessageEvent<{ open?: string }>) => {
+      if (!e.data?.open) return;
+      nav(e.data.open);
+      void refreshUnread();
+    };
+    navigator.serviceWorker.addEventListener("message", on);
+    return () => navigator.serviceWorker.removeEventListener("message", on);
+  }, [nav, refreshUnread]);
+  useEffect(() => {
+    if (me && unread === 0) void serviceWorker().then(async (r) => (await r?.getNotifications())?.forEach((n) => n.close()));
+  }, [me, unread]);
+
   useOnResume(() => {
     if (!me) return void refreshMe();
     refreshWorkspaces().catch(() => undefined);
@@ -178,6 +199,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshTree,
     refreshMembers,
     logout: async () => {
+      await removeDevice(); // the next person on this device mustn't get your notifications
       await api.post("/auth/logout");
       setMe(null);
       setTree(null);

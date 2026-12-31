@@ -79,3 +79,45 @@ async function saveShell(res) {
   }
   await (await caches.open(SHELL)).put("/", res);
 }
+
+/* ---- push notifications ---- */
+
+// Safari takes the permission away from apps that receive a message without showing it.
+const MUST_SHOW = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium/.test(navigator.userAgent);
+
+self.addEventListener("push", (event) => {
+  const n = event.data?.json() ?? {};
+  event.waitUntil(
+    (async () => {
+      if (typeof n.unread === "number") await self.navigator.setAppBadge?.(n.unread).catch(() => undefined);
+      const windows = await self.clients.matchAll({ type: "window" });
+      if (windows.some((w) => w.focused) && !MUST_SHOW && !n.test) return; // the open app shows its own message
+      await self.registration.showNotification(n.title ?? "ProjectOS", {
+        body: n.body,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/badge-96.png",
+        tag: n.id,
+        data: { url: n.url ?? "/inbox", id: n.id },
+      });
+    })(),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const { url, id } = event.notification.data;
+  event.waitUntil(
+    (async () => {
+      const read = id && fetch("/api/notifications/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [id] }) }).catch(() => undefined);
+      const [open] = await self.clients.matchAll({ type: "window" });
+      if (open) {
+        await open.focus();
+        await read;
+        open.postMessage({ open: url });
+      } else {
+        await self.clients.openWindow(url);
+        await read;
+      }
+    })(),
+  );
+});

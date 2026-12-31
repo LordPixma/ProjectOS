@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, KeyRound, Plug, Trash2, Upload, Sun, Moon, Monitor } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
+import { PushSettings } from "../components/PushSettings";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
 import { toast, toastError } from "../lib/toast";
@@ -101,8 +102,9 @@ function Preferences() {
         </div>
       </div>
       <div className="card p-4 space-y-3">
-        <Switch checked={me?.settings?.emailNotifications !== false} onChange={(v) => set({ emailNotifications: v })} label="Email me about mentions and due dates" />
+        <Switch checked={me?.settings?.emailNotifications !== false} onChange={(v) => set({ emailNotifications: v })} label="Email me about mentions, assignments and due dates" />
         {!config?.emailEnabled && <div className="text-xs text-fg-3">Email delivery isn't configured on this deployment yet (Cloudflare Email Service). In-app notifications still work.</div>}
+        <PushSettings />
       </div>
     </div>
   );

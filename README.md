@@ -157,7 +157,17 @@ The web app installs as an app. On iPhone or iPad: Share → Add to Home Screen.
 - `public/sw.js`: the service worker. It stores only the app's own files, never anything from `/api`, so no workspace data is kept on the device. Pages come from the network first, with the saved copy as the fallback when there's no answer within 4 seconds. It's registered in production builds only (`npm run build && npm run preview` to try it locally).
 - `src/client/lib/pwa.ts`: install prompt, connection state, and the `dw:resume` event, which makes open pages reconnect and refetch after the app was in the background for 30 seconds or lost its connection.
 
-Offline, what's already on screen stays readable, but changes don't save. There are no push notifications yet.
+Offline, what's already on screen stays readable, but changes don't save.
+
+### Push notifications
+
+People turn them on per device, in the Inbox or under Account → Preferences. `notify()` queues one message per person (`push.deliver`), and `src/worker/lib/push.ts` encrypts and signs it with WebCrypto and sends it to each device's push service. Busy services are retried after 1, 10 and 60 minutes; devices that are gone are removed. Reactions stay in the Inbox only. Signing out stops notifications on that device, and changing the password stops them everywhere else.
+
+They need one secret, a signing key. Without it the switch is hidden. Changing it later makes each device subscribe again the next time the app is opened there.
+
+```bash
+node -e 'const k=require("crypto").generateKeyPairSync("ec",{namedCurve:"P-256"}).privateKey.export({format:"jwk"});process.stdout.write(JSON.stringify({kty:k.kty,crv:k.crv,x:k.x,y:k.y,d:k.d}))' | npx wrangler secret put VAPID_KEY
+```
 
 ## Claude connector (MCP)
 

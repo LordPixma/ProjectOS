@@ -5,9 +5,9 @@ interface InstallPromptEvent extends Event {
   prompt: () => Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+export const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/.test(navigator.userAgent);
-const standalone = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+export const standalone = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
 let promptEvent: InstallPromptEvent | null = null;
 const listeners = new Set<() => void>();
@@ -41,9 +41,17 @@ export function startPwa() {
   });
 
   // Not on public forms and shared boards: their visitors aren't using the app.
-  if (import.meta.env.PROD && "serviceWorker" in navigator && !/^\/(f|share)\//.test(location.pathname)) {
-    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => undefined);
-  }
+  if (!/^\/(f|share)\//.test(location.pathname)) void serviceWorker();
+}
+
+let registered: Promise<ServiceWorkerRegistration | null> | undefined;
+/** Registers the service worker once. Null where there isn't one: old browsers and local development. */
+export function serviceWorker() {
+  if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return Promise.resolve(null);
+  return (registered ??= navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then(
+    () => navigator.serviceWorker.ready,
+    () => null,
+  ));
 }
 
 const resume = () => window.dispatchEvent(new Event("dw:resume"));

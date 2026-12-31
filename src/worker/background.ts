@@ -6,6 +6,7 @@ import { all, first, now, parseJSON, run, toAutomation, toColumn, qs } from "./l
 import { executeAction, finishRun, runAutomationsForEvent, runScheduledAutomations } from "./lib/automations";
 import { embedMany, itemToText } from "./lib/ai";
 import { notify } from "./lib/notify";
+import { deliverPush } from "./lib/push";
 import { newId, statusLabel } from "../shared/columns";
 import type { Waiter } from "./lib/events";
 
@@ -18,6 +19,10 @@ export async function handleQueue(batch: MessageBatch<DomainEvent>, env: Env, ct
     if (e.type === "board.index") {
       await indexBoard(env, e.boardId).catch((err) => console.warn("board indexing skipped", String(err)));
       msg.ack();
+      continue;
+    }
+    if (e.type === "push.deliver") {
+      await deliverPush(env, e.push!).then(() => msg.ack(), () => msg.retry({ delaySeconds: 60 }));
       continue;
     }
     if (e.type === "webhook.deliver") {

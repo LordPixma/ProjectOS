@@ -12,6 +12,7 @@ export interface Env {
   TURNSTILE_SITE_KEY: string;
   TURNSTILE_SECRET?: string; // secret
   APP_URL?: string;
+  VAPID_KEY?: string; // secret: P-256 private key (JWK) that signs push notifications
 
   ASSETS: Fetcher;
   DB: D1Database;
