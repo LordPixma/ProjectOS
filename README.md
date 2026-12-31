@@ -167,6 +167,10 @@ Invite someone as a **guest** from a board's Invite button or from Workspace set
 
 A Time tracking column gives each item a timer; time can also be logged by hand in the item's **Time** tab. Every stretch of work is a row in `time_entries` with its person, start and length, and the total in the cell is their sum. **Timesheets** adds them up by week or month in the viewer's time zone and exports CSV. One person has one timer running at a time. The API has the same entries under **Time**.
 
+### Importing
+
+**New board → Import** copies boards from monday.com or makes one from a CSV file (`src/worker/lib/import-monday.ts`, `import-csv.ts`). For monday.com, the person pastes their own API token; it's sent with each request and never stored. Up to 5,000 items per board. Files, automations and views aren't copied, and connected boards, mirrors and formulas become text.
+
 ### Push notifications
 
 People turn them on per device, in the Inbox or under Account → Preferences. `notify()` queues one message per person (`push.deliver`), and `src/worker/lib/push.ts` encrypts and signs it with WebCrypto and sends it to each device's push service. Busy services are retried after 1, 10 and 60 minutes; devices that are gone are removed. Reactions stay in the Inbox only. Signing out stops notifications on that device, and changing the password stops them everywhere else.

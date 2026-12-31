@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { Sparkles, Lock, Globe, Share2 } from "lucide-react";
+import { Sparkles, Lock, Globe, Share2, Import } from "lucide-react";
+import { ImportBoard } from "./ImportBoard";
 import { Modal, Spinner } from "./ui";
 import { api } from "../lib/api";
 import { useApp } from "../lib/app";
@@ -12,13 +13,14 @@ interface Tpl { id: string; name: string; icon: string; category: string; summar
 export function CreateBoardModal({ open, onClose, folderId, ai }: { open: boolean; onClose: () => void; folderId: string | null; ai?: boolean }) {
   const { workspace, refreshTree } = useApp();
   const nav = useNavigate();
-  const [tab, setTab] = useState<"templates" | "ai">("templates");
+  const [tab, setTab] = useState<"templates" | "ai" | "import">("templates");
   const [templates, setTemplates] = useState<Tpl[]>([]);
   const [selected, setSelected] = useState("blank");
   const [name, setName] = useState("");
   const [kind, setKind] = useState<"public" | "private" | "shareable">("public");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -46,12 +48,15 @@ export function CreateBoardModal({ open, onClose, folderId, ai }: { open: boolea
     }
   };
 
+  const close = () => { if (!importing) onClose(); };
   return (
-    <Modal open={open} onClose={onClose} title="Create a board" width={760}>
-      <div className="flex gap-2 mb-4">
+    <Modal open={open} onClose={close} title="Create a board" width={760}>
+      <div className={cn("flex gap-2 mb-4", importing && "pointer-events-none opacity-50")}>
         <button className={cn("btn-sm btn", tab === "templates" ? "bg-selected text-fg" : "btn-ghost")} onClick={() => setTab("templates")}>Templates</button>
         <button className={cn("btn-sm btn", tab === "ai" ? "bg-selected text-fg" : "btn-ghost")} onClick={() => setTab("ai")}><Sparkles size={14} className="text-brand" /> Build with AI</button>
+        <button className={cn("btn-sm btn", tab === "import" ? "bg-selected text-fg" : "btn-ghost")} onClick={() => setTab("import")}><Import size={14} /> Import</button>
       </div>
+      {tab === "import" ? <ImportBoard folderId={folderId} onClose={onClose} onBusy={setImporting} /> : <>
       {tab === "templates" ? (
         <>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 mb-4">
@@ -94,6 +99,7 @@ export function CreateBoardModal({ open, onClose, folderId, ai }: { open: boolea
           {tab === "ai" ? (busy ? "Designing…" : "Generate board") : "Create board"}
         </button>
       </div>
+      </>}
     </Modal>
   );
 }

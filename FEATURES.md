@@ -39,6 +39,8 @@ This is the feature set I built against. It was assembled from the core of monda
 | CSV import with column mapping (auto-creates statuses/options, matches people); CSV export | both | ✅ |
 | Move items across boards (columns mapped by title and type) | monday | ✅ |
 | Timesheets: time per person, item or board by week or month, filters, corrections, CSV export | monday | ✅ |
+| Copy boards from monday.com with groups, columns, items, subitems, people, tracked time and comments | ClickUp importer | ✅ |
+| New boards from CSV files, with column types and date order worked out from the data | both | ✅ |
 | Public read-only share link | monday shareable boards | ✅ |
 
 ## 3. Column types (27)

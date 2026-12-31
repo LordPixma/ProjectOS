@@ -9,6 +9,7 @@ import { withComputed } from "../../shared/derived";
 import { broadcast, logActivity, track, indexBoardLater } from "../lib/events";
 import { templates, instantiateBoard, templateList, type BoardSpec } from "../lib/templates";
 import { createItem } from "../lib/items";
+import { CsvBody, importCsv } from "../lib/import-csv";
 import { dropLive } from "../realtime";
 
 const r = new Hono<AppEnv>();
@@ -458,145 +459,16 @@ r.get("/:id/export.csv", async (c) => {
   });
 });
 
-export function parseCSV(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let q = false;
-  text = text.replace(/^﻿/, "");
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (q) {
-      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-      else if (ch === '"') q = false;
-      else cell += ch;
-    } else if (ch === '"') q = true;
-    else if (ch === ",") { row.push(cell); cell = ""; }
-    else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell); cell = "";
-      if (row.some((x) => x !== "")) rows.push(row);
-      row = [];
-    } else cell += ch;
-  }
-  row.push(cell);
-  if (row.some((x) => x !== "")) rows.push(row);
-  return rows;
-}
-
-/** Import rows into an existing board. Mapping: csv column index → column id | "name" | "group" | "". */
+/** Import rows into an existing board. */
 r.post("/:id/import", async (c) => {
   const id = c.req.param("id");
   const uid = c.get("user").id;
-  await requireBoard(c.env, id, uid, "manage");
-  const body = z.object({ csv: z.string().max(5_000_000), mapping: z.array(z.string()), hasHeader: z.boolean().default(true), createColumns: z.boolean().default(false) }).parse(await c.req.json());
-  const rows = parseCSV(body.csv);
-  const header = body.hasHeader ? rows.shift() ?? [] : [];
-  const columns = (await all(c.env.DB, "SELECT * FROM columns WHERE board_id = ?", id)).map(toColumn);
-  const mapping = [...body.mapping];
-  // auto-create text columns for "new:<title>" mappings
-  for (let i = 0; i < mapping.length; i++) {
-    if (mapping[i] === "new") {
-      const col = { id: `text_${newId("", 6)}`, title: header[i] || `Column ${i + 1}` };
-      await run(c.env.DB, "INSERT INTO columns (id, board_id, title, type, settings, width, position) VALUES (?, ?, ?, 'text', '{}', 160, ?)", col.id, id, col.title, await nextPosition(c.env.DB, "columns", "board_id = ?", id));
-      columns.push(toColumn({ ...col, board_id: id, type: "text", settings: "{}", width: 160, position: 0 } as unknown as Record<string, unknown>));
-      mapping[i] = col.id;
-    }
-  }
-  const groups = (await all<{ id: string; name: string }>(c.env.DB, "SELECT id, name FROM groups_ WHERE board_id = ? AND archived_at IS NULL ORDER BY position", id));
-  const members = await all<{ id: string; name: string; email: string }>(c.env.DB, "SELECT u.id, u.name, u.email FROM users u JOIN boards b ON b.id = ? JOIN workspace_members wm ON wm.workspace_id = b.workspace_id AND wm.user_id = u.id", id);
-  let created = 0;
-  const stmts: D1PreparedStatement[] = [];
-  const t = now();
-  let pos = await nextPosition(c.env.DB, "items", "board_id = ?", id);
-  for (const row of rows.slice(0, 5000)) {
-    let name = "";
-    let groupId = groups[0]?.id;
-    const vals: Record<string, unknown> = {};
-    mapping.forEach((target, i) => {
-      const raw = (row[i] ?? "").trim();
-      if (!raw || !target) return;
-      if (target === "name") name = raw;
-      else if (target === "group") {
-        let g = groups.find((x) => x.name.toLowerCase() === raw.toLowerCase());
-        if (!g) {
-          g = { id: newId("g_"), name: raw };
-          groups.push(g);
-          stmts.push(c.env.DB.prepare("INSERT INTO groups_ (id, board_id, name, color, position) VALUES (?, ?, ?, ?, ?)").bind(g.id, id, raw, GROUP_COLORS[groups.length % GROUP_COLORS.length], groups.length * 1024 + 100000));
-        }
-        groupId = g.id;
-      } else {
-        const col = columns.find((x) => x.id === target);
-        if (!col) return;
-        vals[col.id] = csvToValue(col, raw, members);
-        if (vals[col.id] === null) delete vals[col.id];
-      }
-    });
-    if (!name) continue;
-    stmts.push(c.env.DB.prepare("INSERT INTO items (id, board_id, group_id, name, vals, position, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(newId("i_"), id, groupId, name.slice(0, 500), JSON.stringify(vals), pos, uid, t, t));
-    pos += 1024;
-    created++;
-  }
-  // also persist any new status/dropdown options discovered
-  for (const col of columns) await run(c.env.DB, "UPDATE columns SET settings = ? WHERE id = ?", JSON.stringify(col.settings), col.id);
-  for (let i = 0; i < stmts.length; i += 100) await c.env.DB.batch(stmts.slice(i, i + 100));
-  logActivity(c.env, c.executionCtx, { boardId: id, userId: uid, action: "imported", newValue: `${created} items` });
-  const ws = await first<{ workspace_id: string }>(c.env.DB, "SELECT workspace_id FROM boards WHERE id = ?", id);
-  if (ws && created) indexBoardLater(c.env, c.executionCtx, ws.workspace_id, id);
-  return c.json({ created });
+  const board = await requireBoard(c.env, id, uid, "manage");
+  const result = await importCsv(c.env, id, uid, CsvBody.parse(await c.req.json()));
+  logActivity(c.env, c.executionCtx, { boardId: id, userId: uid, action: "imported", newValue: `${result.created} items` });
+  if (result.created) indexBoardLater(c.env, c.executionCtx, board.workspace_id, id);
+  return c.json(result);
 });
-
-function csvToValue(col: Column, raw: string, members: { id: string; name: string; email: string }[]): unknown {
-  switch (col.type) {
-    case "numbers":
-    case "rating": {
-      const n = parseFloat(raw.replace(/[^0-9.\-]/g, ""));
-      return isFinite(n) ? n : null;
-    }
-    case "status": {
-      const labels = (col.settings.labels ??= []);
-      let l = labels.find((x) => x.label.toLowerCase() === raw.toLowerCase());
-      if (!l) {
-        l = { id: newId("l", 5), label: raw, color: GROUP_COLORS[labels.length % GROUP_COLORS.length] };
-        labels.push(l);
-      }
-      return { label: l.id };
-    }
-    case "dropdown":
-    case "tags": {
-      const options = (col.settings.options ??= []);
-      const ids = raw.split(/[,;]/).map((s) => s.trim()).filter(Boolean).map((label) => {
-        let o = options.find((x) => x.label.toLowerCase() === label.toLowerCase());
-        if (!o) { o = { id: newId("o", 5), label, color: GROUP_COLORS[options.length % GROUP_COLORS.length] }; options.push(o); }
-        return o.id;
-      });
-      return ids.length ? { ids } : null;
-    }
-    case "people": {
-      const ids = raw.split(/[,;]/).map((s) => s.trim().toLowerCase()).map((s) => members.find((m) => m.name.toLowerCase() === s || m.email.toLowerCase() === s)?.id).filter(Boolean) as string[];
-      return ids.length ? { ids } : null;
-    }
-    case "date": {
-      const d = new Date(raw);
-      return isNaN(d.getTime()) ? null : { date: d.toISOString().slice(0, 10) };
-    }
-    case "timeline": {
-      const [a, b] = raw.split(/\s*(?:→|->| - |to)\s*/);
-      const da = new Date(a), db = new Date(b ?? a);
-      return isNaN(da.getTime()) ? null : { from: da.toISOString().slice(0, 10), to: (isNaN(db.getTime()) ? da : db).toISOString().slice(0, 10) };
-    }
-    case "checkbox":
-      return /^(true|yes|1|✓|x|done)$/i.test(raw) ? { checked: true } : null;
-    case "link":
-      return { url: raw };
-    case "location":
-      return { address: raw };
-    case "time_tracking":
-      return null;
-    default:
-      return raw;
-  }
-}
 
 export default r;
 export type { Item };

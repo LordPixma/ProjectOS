@@ -12,6 +12,7 @@ import { first } from "./lib/db";
 import authRoutes from "./routes/auth";
 import workspaceRoutes from "./routes/workspaces";
 import boardRoutes from "./routes/boards";
+import importRoutes from "./routes/import";
 import itemRoutes from "./routes/items";
 import timeRoutes from "./routes/time";
 import fileRoutes from "./routes/files";
@@ -64,6 +65,7 @@ app.use("/api/*", async (c, next) => {
 });
 app.route("/api/workspaces", workspaceRoutes);
 app.route("/api/boards", boardRoutes);
+app.route("/api", importRoutes);
 app.route("/api", timeRoutes);
 app.route("/api/items", itemRoutes);
 app.route("/api/files", fileRoutes);
