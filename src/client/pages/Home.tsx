@@ -106,13 +106,14 @@ function Portfolio() {
   const { workspace, tree } = useApp();
   const [params, setParams] = useSearchParams();
   const [pf, setPf] = useState<PortfolioData | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState<Recent | null>(null);
   const tab = (params.get("tab") as Tab) || "overview";
   const setTab = (t: Tab) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
 
   const load = () => {
     if (!workspace) return;
-    api.get<PortfolioData>(`/portfolio?workspace=${workspace.id}`).then(setPf).catch(toastError);
+    api.get<PortfolioData>(`/portfolio?workspace=${workspace.id}`).then(setPf).catch((e: Error) => (pf ? toastError(e) : setError(e.message)));
     api.get<Recent>("/recent").then(setRecent).catch(() => setRecent((r) => r ?? { activity: [] }));
   };
   useEffect(() => {
@@ -146,7 +147,9 @@ function Portfolio() {
           </div>
         </div>
 
-        {!pf ? (
+        {!pf && error ? (
+          <div className="py-24 text-center text-sm text-fg-2">{error}<div className="mt-4"><button className="btn-outline" onClick={load}>Try again</button></div></div>
+        ) : !pf ? (
           <div className="py-24 flex justify-center"><Spinner /></div>
         ) : !pf.boards.length ? (
           <EmptyState />

@@ -14,6 +14,13 @@ import type {
 
 export const now = () => Date.now();
 
+/** Someone else changed it first. `current` is what it says now. */
+export class Conflict extends HTTPException {
+  constructor(message: string, readonly current: unknown) {
+    super(409, { message });
+  }
+}
+
 export function parseJSON<T>(s: unknown, fallback: T): T {
   if (typeof s !== "string") return (s as T) ?? fallback;
   try {

@@ -56,18 +56,37 @@ export function serviceWorker() {
 
 const resume = () => window.dispatchEvent(new Event("dw:resume"));
 
-/** Run when the app is back after a while in the background, or back online: what's on screen may be out of date. */
+/** Run when the app is back after a while in the background, back online, or has sent waiting changes: what's on screen may be out of date. */
 export function useOnResume(fn: () => void) {
   const latest = useRef(fn);
   latest.current = fn;
   useEffect(() => {
     const on = () => latest.current();
     window.addEventListener("dw:resume", on);
-    return () => window.removeEventListener("dw:resume", on);
+    window.addEventListener("dw:synced", on);
+    return () => {
+      window.removeEventListener("dw:resume", on);
+      window.removeEventListener("dw:synced", on);
+    };
   }, []);
 }
 
-export const useOnline = () => useSyncExternalStore(subscribe, () => navigator.onLine);
+// Devices often claim a connection that goes nowhere (a train, a hotel's sign-in page), so what happens to requests counts too.
+let reached = true;
+let probe: ReturnType<typeof setInterval> | undefined;
+export function answered(yes: boolean) {
+  if (yes === reached) return;
+  reached = yes;
+  changed();
+  clearInterval(probe);
+  if (!yes) probe = setInterval(() => navigator.onLine && fetch("/api/health", { cache: "no-store" }).then((r) => {
+    if (!r.ok || reached) return;
+    answered(true);
+    resume();
+  }).catch(() => undefined), 8000);
+}
+export const isOnline = () => navigator.onLine && reached;
+export const useOnline = () => useSyncExternalStore(subscribe, isOnline);
 
 /** How this device can install the app: its own prompt, instructions to follow, or null (installed, or can't). */
 export type InstallWay = "prompt" | "ios" | "android" | null;

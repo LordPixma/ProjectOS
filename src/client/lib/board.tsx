@@ -3,9 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Board, BoardBundle, Column, Group, Item, Member, RealtimeEvent, Update, View, ViewSettings } from "../../shared/types";
 import { api, ApiError } from "./api";
+import { keepCopy, submit, takeBack, isWaiting, type NewOp } from "./offline";
 import { useRoom } from "./realtime";
 import { toast, toastError } from "./toast";
-import { matchFilters, sortKey, type ValueContext } from "../../shared/columns";
+import { matchFilters, newId, sortKey, type ValueContext } from "../../shared/columns";
 import { withComputed } from "../../shared/derived";
 import { between } from "./util";
 
@@ -14,7 +15,8 @@ export type BoardState = ReturnType<typeof useBoard>;
 // A brand-new update (not an edit / reaction / pin on an older one) bumps the item's bubble count.
 const isFresh = (u: Update) => !u.edited_at && !u.reactions.length && !u.pinned && Date.now() - u.created_at < 60_000;
 
-export function useBoard(boardId: string | undefined, opts: { publicToken?: string } = {}) {
+export function useBoard(boardId: string | undefined, opts: { publicToken?: string; meId?: string } = {}) {
+  const { meId } = opts;
   const [bundle, setBundle] = useState<BoardBundle | null>(null);
   const [error, setError] = useState<string | null>(null);
   const updateListeners = useRef(new Set<(u: Update | { deleted: string; item_id: string }) => void>());
@@ -40,6 +42,21 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
     loaded.current = false;
     load();
   }, [load]);
+
+  // Waiting changes were sent, or one was dropped: show what the server has now.
+  useEffect(() => {
+    if (opts.publicToken) return;
+    window.addEventListener("dw:synced", load);
+    return () => window.removeEventListener("dw:synced", load);
+  }, [load, opts.publicToken]);
+
+  // The copy on this device follows live changes too, not only what was there on opening.
+  // Waiting changes are kept apart from it, so they can still be undone.
+  useEffect(() => {
+    if (!bundle || !boardId || opts.publicToken) return;
+    const t = setTimeout(() => void (isWaiting() || keepCopy(`/boards/${boardId}`, bundle)), 2000);
+    return () => clearTimeout(t);
+  }, [bundle, boardId, opts.publicToken]);
 
   const patch = useCallback((fn: (b: BoardBundle) => BoardBundle) => setBundle((b) => (b ? fn(b) : b)), []);
 
@@ -122,6 +139,21 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
   const snapshot = () => bundle;
   const restore = (s: BoardBundle | null) => () => s && setBundle(s);
 
+  /** Changes to items also work offline: the answer is null while one waits on this device. */
+  const change = <T,>(op: NewOp, rollback?: () => void) => run(submit<T>(op), rollback);
+  const itemOf = (id: string) => bundle?.items.find((i) => i.id === id);
+  const valueOp = (itemId: string, columnId: string, value: unknown): NewOp => ({
+    kind: "value", method: "PUT", path: `/items/${itemId}/values/${columnId}`, body: { value }, guard: { base: itemOf(itemId)?.vals[columnId] ?? null },
+    key: `value:${itemId}:${columnId}`, target: itemId, name: itemOf(itemId)?.name ?? "", column: bundle?.columns.find((c) => c.id === columnId),
+  });
+  const moveOp = (itemId: string, groupId: string, position: number): NewOp => ({ kind: "move", method: "POST", path: "/items/reorder", body: { boardId, moves: [{ id: itemId, groupId, position }] }, key: `move:${itemId}`, target: itemId, name: itemOf(itemId)?.name ?? "" });
+  const removeOp = (itemId: string, kind: "delete" | "archive"): NewOp => ({ kind, method: kind === "delete" ? "DELETE" : "POST", path: kind === "delete" ? `/items/${itemId}` : `/items/${itemId}/archive`, key: `${kind}:${itemId}`, target: itemId, name: itemOf(itemId)?.name ?? "" });
+  /** Layout someone chose for themselves needn't fail loudly offline; it just isn't kept. */
+  const quietOffline = (e: unknown) => {
+    if (!(e instanceof ApiError) || e.status !== 0) toastError(e);
+  };
+  const endOf = (groupId: string, parentId?: string | null) => Math.max(0, ...(bundle?.items ?? []).filter((i) => (parentId ? i.parent_id === parentId : i.group_id === groupId && !i.parent_id)).map((i) => i.position)) + 1024;
+
   const readOnly = !!opts.publicToken || bundle?.board.my_role === "viewer";
   /** may change the board itself: columns, groups, views, automations. Guests may only change items. */
   const canManage = !readOnly && !bundle?.board.guest;
@@ -130,43 +162,69 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
     reload: load,
     setValue: (itemId: string, columnId: string, value: unknown) => {
       const s = snapshot();
+      const op = valueOp(itemId, columnId, value);
       patch((b) => ({ ...b, items: b.items.map((i) => (i.id === itemId ? { ...i, vals: { ...i.vals, [columnId]: value }, updated_at: Date.now() } : i)) }));
-      return run(api.put<Item>(`/items/${itemId}/values/${columnId}`, { value }), restore(s)).then((item) => apply({ t: "item.upsert", item }));
+      return change<Item>(op, restore(s)).then((item) => void (item && apply({ t: "item.upsert", item })));
     },
     renameItem: (itemId: string, name: string) => {
+      const was = itemOf(itemId)?.name;
       patch((b) => ({ ...b, items: b.items.map((i) => (i.id === itemId ? { ...i, name } : i)) }));
-      return run(api.patch(`/items/${itemId}`, { name }));
+      return change({ kind: "name", method: "PATCH", path: `/items/${itemId}`, body: { name }, guard: { baseName: was }, key: `name:${itemId}`, target: itemId, name: was ?? name });
     },
     addItem: async (input: { groupId?: string; name: string; vals?: Record<string, unknown>; parentId?: string | null; top?: boolean }) => {
-      const item = await run(api.post<Item>("/items", { boardId, ...input }));
+      // the id is made here, so sending it twice can't make two items
+      const id = newId("i_");
+      const groups = [...(bundle?.groups ?? [])].sort((a, b) => a.position - b.position);
+      const parent = input.parentId ? itemOf(input.parentId) : undefined;
+      const groupId = parent?.group_id ?? input.groupId ?? groups[0]?.id ?? "";
+      const first = Math.min(1024, ...(bundle?.items ?? []).filter((i) => i.group_id === groupId && !i.parent_id).map((i) => i.position));
+      const now = Date.now();
+      const draft: Item = { id, board_id: boardId!, group_id: groupId, parent_id: input.parentId ?? null, name: input.name || "New item", vals: (input.vals ?? {}) as Item["vals"], position: input.top ? first - 1024 : endOf(groupId, input.parentId), created_by: meId ?? null, created_at: now, updated_at: now, update_count: 0 };
+      const item = (await change<Item>({ kind: "create", method: "POST", path: "/items", body: { boardId, ...input, id }, key: `create:${id}`, target: id, name: draft.name, item: draft })) ?? draft;
       apply({ t: "item.upsert", item });
       return item;
     },
     moveItem: (itemId: string, groupId: string, position: number) => {
       patch((b) => ({ ...b, items: b.items.map((i) => (i.id === itemId ? { ...i, group_id: groupId, position } : i)) }));
-      return run(api.post("/items/reorder", { boardId, moves: [{ id: itemId, groupId, position }] }));
+      return change(moveOp(itemId, groupId, position));
     },
     bulk: async (ids: string[], action: "set" | "move" | "archive" | "delete" | "duplicate" | "restore", extra: { columnId?: string; value?: unknown; groupId?: string; boardId?: string } = {}) => {
+      if (action === "restore" && (await takeBack(ids))) return void load();
+      const each = action === "set" ? ids.map((id) => valueOp(id, extra.columnId!, extra.value))
+        : action === "delete" || action === "archive" ? ids.map((id) => removeOp(id, action))
+        : action === "move" && !extra.boardId ? ids.map((id, n) => moveOp(id, extra.groupId!, endOf(extra.groupId!) + n * 1024)) : null;
       if (action === "delete" || action === "archive") patch((b) => ({ ...b, items: b.items.filter((i) => !ids.includes(i.id)) }));
-      await run(api.post("/items/bulk", { ids, action, ...extra }));
+      if (!each) return void (await run(api.post("/items/bulk", { ids, action, ...extra })));
+      if (!isWaiting()) {
+        try {
+          return void (await api.post("/items/bulk", { ids, action, ...extra }));
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.status !== 0) return void (await run(Promise.reject(e)));
+        }
+      }
+      // offline they wait one by one, like any other change
+      for (const op of each) await change(op);
+      if (action === "set" || action === "move") await load();
     },
     deleteItem: (itemId: string) => {
       const s = snapshot();
       patch((b) => ({ ...b, items: b.items.filter((i) => i.id !== itemId && i.parent_id !== itemId) }));
-      return run(api.del(`/items/${itemId}`), restore(s));
+      return change(removeOp(itemId, "delete"), restore(s));
     },
     archiveItem: (itemId: string) => {
       patch((b) => ({ ...b, items: b.items.filter((i) => i.id !== itemId) }));
-      return run(api.post(`/items/${itemId}/archive`)).then(() =>
-        toast("Item archived", { icon: "🗄️", action: { label: "Undo", run: () => api.post(`/items/${itemId}/restore`).then(load) } }),
+      return change(removeOp(itemId, "archive")).then(() =>
+        toast("Item archived", { icon: "🗄️", action: { label: "Undo", run: async () => { if (!(await takeBack([itemId]))) await run(api.post(`/items/${itemId}/restore`)); await load(); } } }),
       );
     },
     duplicateItem: (itemId: string) => run(api.post<Item>(`/items/${itemId}/duplicate`)).then((item) => apply({ t: "item.upsert", item })),
     addGroup: (name = "New group", top = true) => run(api.post<Group>(`/boards/${boardId}/groups`, { name, top })).then((group) => apply({ t: "group.upsert", group })),
     updateGroup: (groupId: string, p: Partial<Pick<Group, "name" | "color" | "position" | "collapsed">>) => {
+      const s = snapshot();
       patch((b) => ({ ...b, groups: b.groups.map((g) => (g.id === groupId ? { ...g, ...p } : g)) }));
-      if (!canManage && Object.keys(p).every((k) => k === "collapsed")) return Promise.resolve(); // just for you
-      return run(api.patch(`/boards/${boardId}/groups/${groupId}`, p));
+      const folding = Object.keys(p).every((k) => k === "collapsed");
+      if (folding) return canManage ? api.patch(`/boards/${boardId}/groups/${groupId}`, p).catch(quietOffline) : Promise.resolve(); // just for you
+      return run(api.patch(`/boards/${boardId}/groups/${groupId}`, p), restore(s));
     },
     deleteGroup: (groupId: string) => run(api.del(`/boards/${boardId}/groups/${groupId}`)).then(() => apply({ t: "group.delete", id: groupId })),
     duplicateGroup: (groupId: string) => run(api.post(`/boards/${boardId}/groups/${groupId}/duplicate`)),
@@ -176,12 +234,14 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
         return column;
       }),
     updateColumn: (columnId: string, p: Partial<Pick<Column, "title" | "width" | "position" | "description" | "type">> & { settings?: object }) => {
+      const s = snapshot();
       patch((b) => ({ ...b, columns: b.columns.map((c) => (c.id === columnId ? { ...c, ...p, settings: p.settings ? { ...c.settings, ...p.settings } : c.settings } as Column : c)) }));
-      return run(api.patch<Column>(`/boards/${boardId}/columns/${columnId}`, p)).then((column) => apply({ t: "column.upsert", column }));
+      return run(api.patch<Column>(`/boards/${boardId}/columns/${columnId}`, p), restore(s)).then((column) => apply({ t: "column.upsert", column }));
     },
     deleteColumn: (columnId: string) => {
+      const s = snapshot();
       patch((b) => ({ ...b, columns: b.columns.filter((c) => c.id !== columnId) }));
-      return run(api.del(`/boards/${boardId}/columns/${columnId}`));
+      return run(api.del(`/boards/${boardId}/columns/${columnId}`), restore(s));
     },
     addView: (input: { name: string; type: View["type"]; settings?: ViewSettings; personal?: boolean }) =>
       run(api.post<View>(`/boards/${boardId}/views`, input)).then((view) => {
@@ -191,12 +251,14 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
     updateView: (viewId: string, p: { name?: string; settings?: ViewSettings; position?: number }) => {
       patch((b) => ({ ...b, views: b.views.map((v) => (v.id === viewId ? { ...v, name: p.name ?? v.name, settings: p.settings ? { ...v.settings, ...p.settings } : v.settings } : v)) }));
       if (!canManage && p.settings) return Promise.resolve(); // filter and sort for yourself, without changing everyone's view
-      return run(api.patch<View>(`/boards/${boardId}/views/${viewId}`, p));
+      const saved = api.patch<View>(`/boards/${boardId}/views/${viewId}`, p);
+      return Object.keys(p).every((k) => k === "settings") ? saved.catch(quietOffline) : run(saved);
     },
     deleteView: (viewId: string) => run(api.del(`/boards/${boardId}/views/${viewId}`)).then(() => apply({ t: "view.delete", id: viewId })),
     updateBoard: (p: Partial<Board>) => {
+      const s = snapshot();
       patch((b) => ({ ...b, board: { ...b.board, ...p } }));
-      return run(api.patch(`/boards/${boardId}`, p));
+      return run(api.patch(`/boards/${boardId}`, p), restore(s));
     },
     onUpdate: (fn: (u: Update | { deleted: string; item_id: string }) => void) => {
       updateListeners.current.add(fn);

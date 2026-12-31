@@ -3,7 +3,7 @@
 import type { Env } from "../env";
 import type { Board, Column, Item } from "../../shared/types";
 import { newId, isComputed } from "../../shared/columns";
-import { all, first, notFound, now, toColumn, toItem, nextPosition, badRequest } from "./db";
+import { all, first, notFound, now, toColumn, toItem, nextPosition, badRequest, Conflict } from "./db";
 import { broadcast, emit, logActivity, type Waiter } from "./events";
 
 export interface Actor {
@@ -75,7 +75,7 @@ export async function createItem(
   env: Env,
   ctx: Waiter,
   actor: Actor,
-  input: { boardId: string; groupId?: string; name: string; vals?: Record<string, unknown>; parentId?: string | null; position?: number; top?: boolean },
+  input: { id?: string; boardId: string; groupId?: string; name: string; vals?: Record<string, unknown>; parentId?: string | null; position?: number; top?: boolean },
 ): Promise<Item> {
   let groupId = input.groupId;
   if (input.parentId) {
@@ -111,7 +111,7 @@ export async function createItem(
   }
   const t = now();
   const item: Item = {
-    id: newId("i_"),
+    id: input.id ?? newId("i_"),
     board_id: input.boardId,
     group_id: groupId,
     parent_id: input.parentId ?? null,
@@ -143,7 +143,7 @@ export async function createItem(
   return item;
 }
 
-export async function setColumnValue(env: Env, ctx: Waiter, actor: Actor, itemId: string, columnId: string, value: unknown): Promise<Item> {
+export async function setColumnValue(env: Env, ctx: Waiter, actor: Actor, itemId: string, columnId: string, value: unknown, base?: { was: unknown }): Promise<Item> {
   const item = await getItem(env, itemId);
   const col = (await boardColumns(env, item.board_id)).find((c) => c.id === columnId);
   if (!col) badRequest("Unknown column");
@@ -152,6 +152,8 @@ export async function setColumnValue(env: Env, ctx: Waiter, actor: Actor, itemId
   const nv = normaliseValue(col, value);
   const old = item.vals[columnId] ?? null;
   if (JSON.stringify(old) === JSON.stringify(nv)) return item;
+  // made offline, against a value that has changed since
+  if (base && JSON.stringify(old) !== JSON.stringify(normaliseValue(col, base.was))) throw new Conflict("Someone else changed this", old);
   const t = now();
   if (nv === null) {
     await env.DB.prepare(`UPDATE items SET vals = json_remove(vals, '$."' || ?1 || '"'), updated_at = ?2 WHERE id = ?3`).bind(columnId, t, itemId).run();

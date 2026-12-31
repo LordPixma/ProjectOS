@@ -1,6 +1,6 @@
 // Service worker: lets the installed app open instantly and without a connection.
-// It stores only the app's own files (HTML shell, scripts, styles, fonts). API responses hold private
-// data, so they always go to the network and are never stored on the device.
+// It stores only the app's own files (HTML shell, scripts, styles, fonts). API responses always
+// go to the network: the app itself keeps copies for offline use, and removes them at logout (lib/offline.ts).
 const SHELL = "pos-shell-v1";
 const ASSETS = "pos-assets-v1";
 const MAX_ASSETS = 200;

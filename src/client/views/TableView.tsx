@@ -323,7 +323,7 @@ function Row(p: GroupProps & { item: Item; color: string; isSub?: boolean }) {
               {!isSub && <MenuItem icon={<Plus size={14} />} onClick={async () => { setMenu(null); await actions.addItem({ parentId: item.id, name: "Subitem" }); p.setExpanded((s) => new Set(s).add(item.id)); }}>Add subitem</MenuItem>}
               <MenuItem icon={<Copy size={14} />} onClick={() => { setMenu(null); actions.duplicateItem(item.id); }}>Duplicate</MenuItem>
               <MenuItem icon={<Archive size={14} />} onClick={() => { setMenu(null); actions.archiveItem(item.id); }}>Archive</MenuItem>
-              <MenuItem danger icon={<Trash2 size={14} />} onClick={() => { setMenu(null); actions.deleteItem(item.id); toast("Item deleted", { icon: "🗑️", action: { label: "Undo", run: () => api.post(`/items/${item.id}/restore`).then(() => actions.reload()) } }); }}>Delete</MenuItem>
+              <MenuItem danger icon={<Trash2 size={14} />} onClick={() => { setMenu(null); actions.deleteItem(item.id); toast("Item deleted", { icon: "🗑️", action: { label: "Undo", run: () => actions.bulk([item.id], "restore").then(actions.reload) } }); }}>Delete</MenuItem>
             </>
           )}
         </div>

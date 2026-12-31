@@ -157,7 +157,7 @@ The web app installs as an app. On iPhone or iPad: Share → Add to Home Screen.
 - `public/sw.js`: the service worker. It stores only the app's own files, never anything from `/api`, so no workspace data is kept on the device. Pages come from the network first, with the saved copy as the fallback when there's no answer within 4 seconds. It's registered in production builds only (`npm run build && npm run preview` to try it locally).
 - `src/client/lib/pwa.ts`: install prompt, connection state, and the `dw:resume` event, which makes open pages reconnect and refetch after the app was in the background for 30 seconds or lost its connection.
 
-Offline, what's already on screen stays readable, but changes don't save.
+Boards, docs and lists opened before also open offline. Changes to items, updates (comments) and docs are kept on the device and sent in order once there's a connection (`src/client/lib/offline.ts`). If someone else changed the same thing meanwhile, the person chooses which to keep. Changing a board's setup, uploading files and AI need a connection. Copies are deleted from the device at logout.
 
 ### Guests
 

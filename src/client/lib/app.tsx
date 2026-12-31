@@ -4,6 +4,7 @@ import type { NotificationPrefs } from "../../shared/prefs";
 import type { BoardSummary, Dashboard, Doc, Folder, Member, Notification, Team, User, Workspace } from "../../shared/types";
 import { api, ApiError } from "./api";
 import { useNavigate } from "react-router";
+import { forgetAll, startOutbox } from "./offline";
 import { serviceWorker, useOnResume } from "./pwa";
 import { removeDevice, syncDevice } from "./push";
 import { useRoom } from "./realtime";
@@ -127,6 +128,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshMembers().catch(() => undefined);
   }, [me, wsId, refreshTree, refreshMembers]);
 
+  useEffect(() => startOutbox(me?.id ?? "", api.request), [me?.id]);
+
   // Push notifications: keep this device's subscription current, and open what a tapped notification points to.
   const nav = useNavigate();
   useEffect(() => {
@@ -205,6 +208,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     logout: async () => {
       await removeDevice(); // the next person on this device mustn't get your notifications
       await api.post("/auth/logout");
+      await forgetAll();
       setMe(null);
       setTree(null);
       setWorkspaces([]);

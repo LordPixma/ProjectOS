@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
-import { all, badRequest, first, loadUpdate, loadUpdates, notFound, now, run, toItem, qs } from "../lib/db";
+import { all, badRequest, Conflict, first, loadUpdate, loadUpdates, notFound, now, run, toItem, qs } from "../lib/db";
 import { requireBoard, requireItem } from "../lib/perms";
 import { archiveItem, createItem, duplicateItem, getItem, moveItem, renameItem, setColumnValue } from "../lib/items";
 import { broadcast, emit, logActivity } from "../lib/events";
@@ -14,6 +14,7 @@ const actor = (c: { get(k: "user"): { id: string } }) => ({ userId: c.get("user"
 r.post("/", async (c) => {
   const body = z
     .object({
+      id: z.string().regex(/^i_[0-9A-Za-z]{12}$/).optional(), // made by the app, so that sending again is safe
       boardId: z.string(),
       groupId: z.string().optional(),
       parentId: z.string().nullable().optional(),
@@ -23,6 +24,10 @@ r.post("/", async (c) => {
     })
     .parse(await c.req.json());
   await requireBoard(c.env, body.boardId, c.get("user").id, "edit");
+  if (body.id) {
+    const had = await first<{ board_id: string; created_by: string }>(c.env.DB, "SELECT board_id, created_by FROM items WHERE id = ?", body.id);
+    if (had) return had.board_id === body.boardId && had.created_by === c.get("user").id ? c.json(await getItem(c.env, body.id)) : badRequest("That id is taken");
+  }
   const item = await createItem(c.env, c.executionCtx, actor(c), body);
   return c.json(item);
 });
@@ -41,8 +46,9 @@ r.get("/:id", async (c) => {
 r.patch("/:id", async (c) => {
   const id = c.req.param("id");
   await requireItem(c.env, id, c.get("user").id, "edit");
-  const body = z.object({ name: z.string().min(1).max(500).optional(), groupId: z.string().optional(), position: z.number().optional(), boardId: z.string().optional() }).parse(await c.req.json());
+  const body = z.object({ name: z.string().min(1).max(500).optional(), groupId: z.string().optional(), position: z.number().optional(), boardId: z.string().optional(), baseName: z.string().optional() }).parse(await c.req.json());
   let item = await getItem(c.env, id);
+  if (body.name !== undefined && body.name !== item.name && body.baseName !== undefined && body.baseName !== item.name) throw new Conflict("Someone else renamed this", item.name);
   if (body.name !== undefined && body.name !== item.name) item = await renameItem(c.env, c.executionCtx, actor(c), id, body.name);
   if (body.boardId && body.boardId !== item.board_id) {
     await requireBoard(c.env, body.boardId, c.get("user").id, "edit");
@@ -56,8 +62,8 @@ r.patch("/:id", async (c) => {
 r.put("/:id/values/:columnId", async (c) => {
   const id = c.req.param("id");
   await requireItem(c.env, id, c.get("user").id, "edit");
-  const { value } = z.object({ value: z.unknown() }).parse(await c.req.json());
-  const item = await setColumnValue(c.env, c.executionCtx, actor(c), id, c.req.param("columnId"), value);
+  const body = z.object({ value: z.unknown(), base: z.unknown().optional() }).parse(await c.req.json());
+  const item = await setColumnValue(c.env, c.executionCtx, actor(c), id, c.req.param("columnId"), body.value, body.base === undefined ? undefined : { was: body.base });
   return c.json(item);
 });
 
@@ -153,9 +159,13 @@ r.get("/:id/updates", async (c) => {
 r.post("/:id/updates", async (c) => {
   const itemId = c.req.param("id");
   const board = await requireItem(c.env, itemId, c.get("user").id, "view");
-  const body = z.object({ body: z.string().min(1).max(50000), parentId: z.string().nullable().optional(), fileIds: z.array(z.string()).optional() }).parse(await c.req.json());
+  const body = z.object({ body: z.string().min(1).max(50000), parentId: z.string().nullable().optional(), fileIds: z.array(z.string()).optional(), id: z.string().regex(/^up_[0-9A-Za-z]{12}$/).optional() }).parse(await c.req.json());
   const u = c.get("user");
-  const id = newId("up_");
+  if (body.id) {
+    const had = await first<{ item_id: string; user_id: string }>(c.env.DB, "SELECT item_id, user_id FROM updates WHERE id = ?", body.id);
+    if (had) return had.item_id === itemId && had.user_id === u.id ? c.json(await loadUpdate(c.env.DB, body.id)) : badRequest("That id is taken");
+  }
+  const id = body.id ?? newId("up_");
   const t = now();
   await run(c.env.DB, "INSERT INTO updates (id, item_id, board_id, parent_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)", id, itemId, board.id, body.parentId ?? null, u.id, body.body, t);
   if (body.fileIds?.length) await c.env.DB.prepare(`UPDATE files SET update_id = ?, item_id = ? WHERE id IN (${qs(body.fileIds.length)}) AND uploaded_by = ?`).bind(id, itemId, ...body.fileIds, u.id).run();

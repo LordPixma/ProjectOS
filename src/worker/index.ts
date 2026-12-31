@@ -8,7 +8,7 @@ import { appOrigin, oauthPages, SCOPE_READ, SCOPE_WRITE, type McpProps } from ".
 import { handleMcp } from "./mcp";
 import type { Dispatch } from "./lib/plain";
 import { requireBoard, requireWorkspace } from "./lib/perms";
-import { first } from "./lib/db";
+import { Conflict, first } from "./lib/db";
 import authRoutes from "./routes/auth";
 import workspaceRoutes from "./routes/workspaces";
 import boardRoutes from "./routes/boards";
@@ -38,6 +38,7 @@ app.use("/api/*", async (c, next) => {
 });
 
 app.onError((err, c) => {
+  if (err instanceof Conflict) return c.json({ error: err.message, current: err.current }, 409);
   if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
   if (err instanceof ZodError) return c.json({ error: "Invalid input", issues: err.issues.slice(0, 5) }, 400);
   console.error(err);

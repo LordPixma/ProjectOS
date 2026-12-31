@@ -1,8 +1,12 @@
 // Installed-app pieces: offline screens, install prompt and instructions, and the page error screen.
 import { Component, useEffect, useState, type ReactNode } from "react";
-import { Download, MoreVertical, Share, SquarePlus, WifiOff, X } from "lucide-react";
+import { Download, MoreVertical, RefreshCw, Share, SquarePlus, TriangleAlert, WifiOff, X } from "lucide-react";
+import { valueToText } from "../../shared/columns";
+import { api } from "../lib/api";
 import { useApp } from "../lib/app";
+import { resolve, sendAll, useOutbox, type Op } from "../lib/offline";
 import { promptInstall, useInstallWay, useOnResume, useOnline } from "../lib/pwa";
+import { toast, toastError } from "../lib/toast";
 import { EmptyState, Modal } from "./ui";
 
 /** Shown at startup when the server can't be reached, so we can't tell who is signed in. */
@@ -26,12 +30,103 @@ export function OfflineScreen() {
   );
 }
 
+const changes = (n: number) => `${n} change${n === 1 ? "" : "s"}`;
+
+/** Offline, changes waiting to be sent, or changes the server refused because someone else got there first. */
 export function OfflineBanner() {
-  if (useOnline()) return null;
+  const online = useOnline();
+  const { waiting, sending, problems } = useOutbox();
+  const [open, setOpen] = useState(false);
+  // most sends take a moment, so only say so when it doesn't
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!online || !waiting) return setSlow(false);
+    const t = setTimeout(() => setSlow(true), 1500);
+    return () => clearTimeout(t);
+  }, [online, !waiting]);
+  const bar = "shrink-0 flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium bg-surface-3 border-b border-line text-fg";
   return (
-    <div role="status" className="shrink-0 flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium bg-surface-3 border-b border-line text-fg">
-      <WifiOff size={13} className="shrink-0 text-warning" /> You're offline. Changes won't save.
-    </div>
+    <>
+      {!online ? (
+        <div role="status" className={bar}><WifiOff size={13} className="shrink-0 text-warning" /> {waiting ? `You're offline. ${changes(waiting)} saved on this device.` : "You're offline. Changes to items and docs are saved on this device."}</div>
+      ) : slow && waiting > 0 && (
+        <div role="status" className={bar}>
+          <RefreshCw size={13} className={`shrink-0 text-primary ${sending ? "animate-spin" : ""}`} /> {sending ? `Sending ${changes(waiting)}…` : `${changes(waiting)} waiting to be sent.`}
+          {!sending && <button className="text-primary hover:underline" onClick={() => void sendAll()}>Send now</button>}
+        </div>
+      )}
+      {problems.length > 0 && (
+        <div role="alert" className={bar}>
+          <TriangleAlert size={13} className="shrink-0 text-warning" /> {changes(problems.length)} you made offline {problems.length === 1 ? "needs" : "need"} a decision.
+          <button className="text-primary hover:underline" onClick={() => setOpen(true)}>Review</button>
+        </div>
+      )}
+      {open && problems.length > 0 && <Problems ops={problems} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+const WHAT: Record<Op["kind"], string> = { value: "Change", name: "Rename", create: "New item", move: "Move", delete: "Delete", archive: "Archive", comment: "Update", doc: "Doc edit" };
+
+function Problems({ ops, onClose }: { ops: Op[]; onClose: () => void }) {
+  const { members, workspace, refreshTree } = useApp();
+  const [busy, setBusy] = useState(false);
+  const users = Object.fromEntries(members.map((m) => [m.id, m]));
+  const act = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    await f().catch(toastError);
+    setBusy(false);
+  };
+  const show = (op: Op, v: unknown) => (op.kind === "value" && op.column ? valueToText(op.column, v, undefined, { users }) : op.kind === "name" ? String(v ?? "") : "") || "Empty";
+  const bothDocs = async (op: Op) => {
+    const { title, content } = { ...(op.problem!.current as { title: string; content: string }), ...op.body } as { title: string; content: string };
+    await api.post("/docs", { workspaceId: workspace!.id, title: `${title} (my offline copy)`.slice(0, 300), content });
+    await resolve(op, "theirs");
+    refreshTree().catch(() => undefined);
+    toast("Your version was saved as a separate doc");
+  };
+  return (
+    <Modal open onClose={onClose} title="Changes you made offline" width={560}>
+      <ul className="divide-y divide-line-soft">
+        {ops.map((op) => {
+          const clash = op.problem!.status === 409;
+          return (
+            <li key={op.id} className="py-3 space-y-2">
+              <div className="text-sm"><b>{op.name || "Untitled"}</b> <span className="text-fg-3">· {op.column?.title ?? WHAT[op.kind]}</span></div>
+              {clash && op.kind !== "doc" ? (
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {([["mine", "Yours", op.kind === "name" ? op.body?.name : op.body?.value], ["theirs", "Now on the board", op.problem!.current]] as const).map(([keep, label, v]) => (
+                    <button key={keep} disabled={busy} onClick={() => act(() => resolve(op, keep))} className="text-left p-2.5 rounded-lg border border-line-soft hover:border-primary hover:bg-surface-2 min-w-0">
+                      <span className="block text-xs text-fg-3">{label}</span>
+                      <span className="block text-sm font-medium line-clamp-3 break-words">{show(op, v)}</span>
+                      <span className="block text-xs text-primary mt-1">Keep this</span>
+                    </button>
+                  ))}
+                </div>
+              ) : clash ? (
+                <>
+                  <p className="text-sm text-fg-2">Someone else edited this doc while you were offline.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button className="btn-primary btn-sm" disabled={busy} onClick={() => act(() => bothDocs(op))}>Keep both</button>
+                    <button className="btn-outline btn-sm" disabled={busy} onClick={() => act(() => resolve(op, "mine"))}>Replace with mine</button>
+                    <button className="btn-ghost btn-sm" disabled={busy} onClick={() => act(() => resolve(op, "theirs"))}>Discard mine</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-fg-2">This couldn't be saved: {op.problem!.message}.</p>
+                  {op.kind === "comment" && <p className="text-sm whitespace-pre-wrap break-words border-l-2 border-line pl-3">{op.update?.body}</p>}
+                  <div className="flex gap-2">
+                    <button className="btn-outline btn-sm" disabled={busy} onClick={() => act(() => resolve(op, "mine"))}>Try again</button>
+                    <button className="btn-ghost btn-sm" disabled={busy} onClick={() => act(() => resolve(op, "theirs"))}>Discard</button>
+                  </div>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Modal>
   );
 }
 

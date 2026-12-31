@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router";
 import { CalendarPlus, CheckCircle2, Search, ChevronDown, ChevronRight } from "lucide-react";
 import type { Column, Item } from "../../shared/types";
 import { api } from "../lib/api";
+import { submit } from "../lib/offline";
 import { useOnResume } from "../lib/pwa";
 import { toastError } from "../lib/toast";
 import { fmtDate, todayISO, toISO, useLocal, cn } from "../lib/util";
@@ -26,10 +27,11 @@ const BUCKETS = [
 export default function MyWork() {
   const nav = useNavigate();
   const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [showDone, setShowDone] = useLocal("dw:mywork:done", false);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set(["done"]));
-  const load = () => api.get<Data>("/my-work").then(setData).catch(toastError);
+  const load = () => api.get<Data>("/my-work").then(setData).catch((e: Error) => (data ? toastError(e) : setError(e.message)));
   useEffect(() => void load(), []);
   useOnResume(load);
 
@@ -64,9 +66,11 @@ export default function MyWork() {
     const target = done ? st.settings.labels?.find((l) => !l.done && l.label) : st.settings.labels?.find((l) => l.done);
     if (!target) return;
     setData((d) => d && { ...d, items: d.items.map((x) => (x.id === it.id ? { ...x, vals: { ...x.vals, [st.id]: { label: target.id } } } : x)) });
-    await api.put(`/items/${it.id}/values/${st.id}`, { value: { label: target.id } }).catch((e) => { toastError(e); load(); });
+    const value = { label: target.id };
+    await submit({ kind: "value", method: "PUT", path: `/items/${it.id}/values/${st.id}`, body: { value }, guard: { base: it.vals[st.id] ?? null }, key: `value:${it.id}:${st.id}`, target: it.id, name: it.name, column: st }).catch((e) => { toastError(e); load(); });
   };
 
+  if (!data && error) return <EmptyState title={navigator.onLine ? "This page couldn't open" : "You're offline"} action={<button className="btn-primary" onClick={load}>Try again</button>}>{error}</EmptyState>;
   if (!data) return <div className="h-full flex items-center justify-center"><Spinner size={28} /></div>;
   return (
     <div className="h-full overflow-y-auto">

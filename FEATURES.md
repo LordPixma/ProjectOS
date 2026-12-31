@@ -42,6 +42,7 @@ This is the feature set I built against. It was assembled from the core of monda
 | Copy boards from monday.com with groups, columns, items, subitems, people, tracked time and comments | ClickUp importer | ✅ |
 | New boards from CSV files, with column types and date order worked out from the data | both | ✅ |
 | Due dates in your own calendar: private iCalendar address, plus Google Calendar and Outlook sync (needs keys) | both | ✅ |
+| Offline: open recent boards and docs, edit items, comment and write; sent on reconnecting, with a choice when someone else changed the same thing | neither fully | ✅ |
 | Public read-only share link | monday shareable boards | ✅ |
 
 ## 3. Column types (27)
@@ -128,4 +129,4 @@ Supported types: text, long text, status (custom labels with a "done" flag; also
 - ✅ Installable app (PWA) for iPhone, Android and desktop: home-screen icon, full screen, phone tab bar, unread count on the icon where supported, opens without a connection. See the README.
 - ✅ Push notifications per device for mentions, replies, assignments, due dates, invites and automations.
 - Quiet hours with one summary when they end, and a daily digest email, in each person's time zone
-- ⏭️ Editing while offline, app store versions, multi-language UI.
+- ⏭️ App store versions, multi-language UI.

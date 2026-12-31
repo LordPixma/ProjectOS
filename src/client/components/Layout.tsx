@@ -14,6 +14,7 @@ import { Avatar, Dropdown, MenuDivider, MenuItem, MenuLabel, confirmDialog, prom
 import { CommandPalette } from "./CommandPalette";
 import { CreateBoardModal } from "./CreateBoardModal";
 import { InstallBanner, OfflineBanner, PageBoundary, useInstall } from "./Pwa";
+import { unsent } from "../lib/offline";
 import { toastError } from "../lib/toast";
 
 /** true at ≥1024px: the sidebar is docked; below that it becomes a slide-out drawer. */
@@ -222,7 +223,12 @@ function TopBar({ menuButton, onMenu, onSearch, onCreateBoard, onInstall }: { me
                 </MenuItem>
               ))}
               <MenuDivider />
-              <MenuItem icon={<LogOut size={14} />} onClick={() => { close(); logout().catch(toastError); }}>Log out</MenuItem>
+              <MenuItem icon={<LogOut size={14} />} onClick={async () => {
+                close();
+                const n = unsent();
+                if (n && !(await confirmDialog(`${n} change${n === 1 ? " hasn't" : "s haven't"} been sent yet. Logging out deletes ${n === 1 ? "it" : "them"}.`, { danger: true, ok: "Log out" }))) return;
+                logout().catch(toastError);
+              }}>Log out</MenuItem>
             </div>
           )}
         </Dropdown>

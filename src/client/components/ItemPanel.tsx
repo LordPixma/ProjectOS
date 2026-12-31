@@ -5,7 +5,8 @@ import { X, MessageSquare, Info, Paperclip, History, Sparkles, Pin, Trash2, Penc
 import type { Activity, Column, FileRecord, Item, Update } from "../../shared/types";
 import { useBoardCtx } from "../lib/board";
 import { useApp } from "../lib/app";
-import { api, fileUrl } from "../lib/api";
+import { ApiError, api, fileUrl } from "../lib/api";
+import { submit as sendChange } from "../lib/offline";
 import { useOnResume } from "../lib/pwa";
 import { toast, toastError } from "../lib/toast";
 import { cn, fmtBytes, timeAgo } from "../lib/util";
@@ -13,7 +14,7 @@ import { Avatar, Dropdown, Icon, InlineEdit, Markdown, MenuDivider, MenuItem, Sp
 import { Cell } from "../cells/Cell";
 import { ItemTime } from "./TimeEntries";
 import { useCellEnv } from "../cells/useCellEnv";
-import { COLUMN_TYPE_MAP, valueToText, type ValueContext } from "../../shared/columns";
+import { COLUMN_TYPE_MAP, newId, valueToText, type ValueContext } from "../../shared/columns";
 
 type Tab = "updates" | "info" | "files" | "time" | "activity";
 const REACTIONS = ["👍", "❤️", "🎉", "😂", "👀", "🙏", "🔥", "✅"];
@@ -23,6 +24,7 @@ export function ItemPanel({ itemId, onClose, onOpenItem }: { itemId: string; onC
   const { me } = useApp();
   const [tab, setTab] = useState<Tab>("updates");
   const [updates, setUpdates] = useState<Update[] | null>(null);
+  const [missing, setMissing] = useState(false);
   const [files, setFiles] = useState<FileRecord[]>([]);
   const [fallback, setFallback] = useState<Item | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
@@ -33,11 +35,17 @@ export function ItemPanel({ itemId, onClose, onOpenItem }: { itemId: string; onC
   const load = useCallback(async () => {
     try {
       const r = await api.get<{ item: Item; subitems: Item[]; updates: Update[]; files: FileRecord[] }>(`/items/${itemId}`);
+      setMissing(false);
       setFallback(r.item);
       setUpdates(r.updates);
       setFiles(r.files);
       api.post(`/items/${itemId}/updates/seen`).catch(() => undefined);
     } catch (e) {
+      // offline, the board still knows the item's columns
+      if (e instanceof ApiError && e.status === 0) {
+        setMissing(true);
+        return setUpdates((u) => u ?? []);
+      }
       toastError(e);
       onClose();
     }
@@ -156,7 +164,7 @@ export function ItemPanel({ itemId, onClose, onOpenItem }: { itemId: string; onC
         />
       </div>
       <div className="flex-1 overflow-y-auto">
-        {tab === "updates" && <UpdatesTab item={item} updates={updates} setUpdates={setUpdates} />}
+        {tab === "updates" && <UpdatesTab missing={missing} item={item} updates={updates} setUpdates={setUpdates} />}
         {tab === "info" && <InfoTab item={item} onOpenItem={onOpenItem} />}
         {tab === "files" && <FilesTab item={item} files={files} reload={load} />}
         {tab === "time" && <ItemTime item={item} />}
@@ -176,7 +184,7 @@ function Drawer({ children, onClose }: { children: React.ReactNode; onClose: () 
 }
 
 // ---------------- Updates ----------------
-function UpdatesTab({ item, updates, setUpdates }: { item: Item; updates: Update[] | null; setUpdates: React.Dispatch<React.SetStateAction<Update[] | null>> }) {
+function UpdatesTab({ item, updates, setUpdates, missing }: { item: Item; missing: boolean; updates: Update[] | null; setUpdates: React.Dispatch<React.SetStateAction<Update[] | null>> }) {
   const { canComment } = useBoardCtx();
   if (!updates) return <div className="p-10 flex justify-center"><Spinner /></div>;
   const roots = updates.filter((u) => !u.parent_id).sort((a, b) => b.pinned - a.pinned || b.created_at - a.created_at);
@@ -184,7 +192,8 @@ function UpdatesTab({ item, updates, setUpdates }: { item: Item; updates: Update
   return (
     <div className="p-6 space-y-4 bg-bg min-h-full">
       {canComment && <Composer itemId={item.id} onPosted={add} />}
-      {roots.length === 0 && (
+      {missing && <p className="text-sm text-fg-3 text-center">You're offline. Earlier updates will load when you're connected.</p>}
+      {roots.length === 0 && !missing && (
         <EmptyState icon={<MessageSquare size={32} />} title="No updates yet">
           Share progress, mention teammates with @, and attach files. Everyone on the board sees it live.
         </EmptyState>
@@ -197,7 +206,8 @@ function UpdatesTab({ item, updates, setUpdates }: { item: Item; updates: Update
 }
 
 function Composer({ itemId, parentId, onPosted, compact, autoFocus }: { itemId: string; parentId?: string; onPosted: (u: Update) => void; compact?: boolean; autoFocus?: boolean }) {
-  const { members } = useApp();
+  const { me, members } = useApp();
+  const { bundle } = useBoardCtx();
   const [open, setOpen] = useState(!!compact || !!autoFocus);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -234,8 +244,10 @@ function Composer({ itemId, parentId, onPosted, compact, autoFocus }: { itemId: 
     if (!text.trim() || busy) return;
     setBusy(true);
     try {
-      const u = await api.post<Update>(`/items/${itemId}/updates`, { body: text.trim(), parentId: parentId ?? null, fileIds: fileIds.map((f) => f.id) });
-      onPosted(u);
+      const now = Date.now();
+      const draft: Update = { id: newId("up_"), item_id: itemId, board_id: bundle.board.id, parent_id: parentId ?? null, user_id: me!.id, body: text.trim(), pinned: 0, created_at: now, edited_at: null, reactions: [] };
+      const sent = await sendChange<Update>({ kind: "comment", method: "POST", path: `/items/${itemId}/updates`, body: { id: draft.id, body: draft.body, parentId: draft.parent_id, fileIds: fileIds.map((f) => f.id) }, key: `comment:${draft.id}`, target: itemId, name: bundle.items.find((i) => i.id === itemId)?.name ?? "", update: draft });
+      onPosted(sent ?? draft);
       setText("");
       setFileIds([]);
       if (!compact) setOpen(false);

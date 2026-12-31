@@ -1,8 +1,9 @@
-import { StrictMode, Suspense, lazy } from "react";
+import { StrictMode, Suspense, lazy, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import "@fontsource-variable/inter";
 import "./index.css";
+import { api } from "./lib/api";
 import { AppProvider, useApp } from "./lib/app";
 import { Toaster } from "./lib/toast";
 import { ConfirmHost, PageLoader, PromptHost } from "./components/ui";
@@ -26,9 +27,17 @@ const DevelopersPage = lazy(() => import("./pages/Developers"));
 const TimesheetsPage = lazy(() => import("./pages/Timesheets"));
 const TrashPage = lazy(() => import("./pages/Trash"));
 
+/** The code for everyday pages, so they open offline even if they haven't been visited since an update. */
+const warmUp = () => Promise.all([import("./pages/Home"), import("./pages/BoardPage"), import("./pages/MyWork"), import("./pages/Inbox"), import("./pages/DocPage"), import("./views/TableView"), import("./views/KanbanView"), import("./views/CalendarView"), import("./views/TimelineView")]).then(() => api.get("/my-work")).catch(() => undefined);
+
 function Protected({ children }: { children: React.ReactNode }) {
   const { me, loading, unreachable } = useApp();
   const loc = useLocation();
+  useEffect(() => {
+    if (!me?.id || !import.meta.env.PROD) return;
+    const t = setTimeout(warmUp, 5000);
+    return () => clearTimeout(t);
+  }, [me?.id]);
   if (loading) return <div className="h-full flex"><PageLoader /></div>;
   if (!me && unreachable) return <OfflineScreen />;
   if (!me) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;

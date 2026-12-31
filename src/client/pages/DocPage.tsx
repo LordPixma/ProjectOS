@@ -9,15 +9,16 @@ import type { Doc } from "../../shared/types";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
 import { useRoom } from "../lib/realtime";
+import { submit, useOnSent } from "../lib/offline";
 import { useOnResume } from "../lib/pwa";
 import { toast, toastError } from "../lib/toast";
 import { cn, timeAgo } from "../lib/util";
 import { mdToText } from "../lib/markdown";
 import { AvatarStack, Dropdown, EmojiGrid, EmptyState, Markdown, MenuDivider, MenuItem, MenuLabel, Modal, PageLoader, confirmDialog } from "../components/ui";
 
-type DocResponse = Doc & { editor?: { id: string; name: string; color: string } | null };
+type DocResponse = Doc & { waiting?: boolean; editor?: { id: string; name: string; color: string } | null };
 type Mode = "edit" | "split" | "preview";
-type SaveState = "saved" | "dirty" | "saving" | "error";
+type SaveState = "saved" | "dirty" | "saving" | "error" | "device";
 type Pending = { title?: string; content?: string; icon?: string };
 
 const MODE_KEY = "dw:doc-mode";
@@ -107,6 +108,8 @@ export default function DocPage() {
   const lastTyping = useRef(0);
   const docId = useRef(id);
   docId.current = id;
+  const titleNow = useRef("");
+  titleNow.current = title;
   const pendingFor = useRef<string | undefined>(id);
 
   const setMode = (m: Mode) => {
@@ -134,6 +137,7 @@ export default function DocPage() {
         setEditedBy(d.editor ? { id: d.editor.id, name: d.editor.name } : null);
         setEditedAt(d.updated_at);
         baseUpdatedAt.current = d.updated_at;
+        if (d.waiting) setSaveState("device");
       })
       .catch((e: Error) => !cancelled && setError(e.message));
     return () => {
@@ -162,7 +166,14 @@ export default function DocPage() {
     inflight.current = true;
     setSaveState("saving");
     try {
-      const r = await api.patch<{ ok: boolean; updated_at: number }>(`/docs/${targetId}`, body);
+      const r = await submit<{ ok: boolean; updated_at: number }>({ kind: "doc", method: "PATCH", path: `/docs/${targetId}`, body, guard: { baseUpdatedAt: baseUpdatedAt.current }, key: `doc:${targetId}`, target: targetId, name: titleNow.current });
+      if (!r) {
+        // waits on this device until there's a connection
+        inflight.current = false;
+        if (targetId === docId.current) setSaveState(Object.keys(pending.current).length ? "dirty" : "device");
+        if (Object.keys(pending.current).length) timer.current = setTimeout(() => void flush(), 400);
+        return;
+      }
       ownSaves.current.add(r.updated_at);
       if (targetId !== docId.current) {
         inflight.current = false;
@@ -221,6 +232,15 @@ export default function DocPage() {
     if (hasLocalEdits()) setRemote({ title: ev.title, content: ev.content, by: ev.by, updated_at: ev.updated_at });
     else applyRemote(ev);
   };
+  // What waited on this device has arrived.
+  useOnSent(({ op, result }) => {
+    if (op.kind !== "doc" || op.target !== docId.current) return;
+    const { updated_at } = result as { updated_at: number };
+    ownSaves.current.add(updated_at);
+    baseUpdatedAt.current = updated_at;
+    setEditedAt(updated_at);
+    if (!hasLocalEdits()) setSaveState("saved");
+  });
   // Someone may have edited it while this device was asleep or offline.
   useOnResume(() => {
     if (id && doc) api.get<DocResponse>(`/docs/${id}`).then((d) => receive({ id, title: d.title, content: d.content ?? "", by: d.editor?.id ?? "", updated_at: d.updated_at })).catch(() => undefined);
@@ -708,6 +728,12 @@ function SaveIndicator({ state, onRetry, readOnly }: { state: SaveState; onRetry
     return (
       <span className="text-xs text-fg-3 flex items-center gap-1">
         <Loader2 size={12} className="animate-spin" /> Saving…
+      </span>
+    );
+  if (state === "device")
+    return (
+      <span className="text-xs text-fg-3 flex items-center gap-1" title="It will be sent when you're connected">
+        <CloudOff size={12} /> Saved on this device
       </span>
     );
   if (state === "error")

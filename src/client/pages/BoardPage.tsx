@@ -25,8 +25,8 @@ type Panel = null | "automations" | "ai" | "activity" | "import" | "settings";
 
 export default function BoardPage() {
   const { id } = useParams();
-  const board = useBoard(id);
   const { me, isFavorite, toggleFavorite, refreshTree } = useApp();
+  const board = useBoard(id, { meId: me?.id });
   const [params, setParams] = useSearchParams();
   const nav = useNavigate();
   const [search, setSearch] = useState("");

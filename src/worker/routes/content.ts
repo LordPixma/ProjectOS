@@ -2,7 +2,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
-import { all, badRequest, first, now, run, toDashboard, toWidget, toGoal, toColumn, toItem, nextPosition, qs, notFound, sentOnly } from "../lib/db";
+import { all, badRequest, Conflict, first, now, run, toDashboard, toWidget, toGoal, toColumn, toItem, nextPosition, qs, notFound, sentOnly } from "../lib/db";
 import { requireWorkspace, visibleBoardIds, requireBoard, workspaceRole } from "../lib/perms";
 import type { Goal } from "../../shared/types";
 import { newId, statusLabel } from "../../shared/columns";
@@ -132,6 +132,8 @@ r.patch("/docs/:id", async (c) => {
   const t = now();
   const title = body.title ?? (d.title as string);
   const content = body.content ?? (d.content as string);
+  // edited offline, against a version that has changed since
+  if (body.baseUpdatedAt !== undefined && (d.updated_at as number) > body.baseUpdatedAt && (title !== d.title || content !== d.content)) throw new Conflict("Someone else edited this doc", { title: d.title, content: d.content, updated_at: d.updated_at });
   await run(c.env.DB, "UPDATE docs SET title = ?, content = ?, icon = COALESCE(?, icon), folder_id = ?, updated_by = ?, updated_at = ? WHERE id = ?", title, content, body.icon ?? null, body.folderId === undefined ? d.folder_id : body.folderId, c.get("user").id, t, d.id);
   c.executionCtx.waitUntil(publish(c.env, `doc:${d.id}`, { t: "doc.update", id: d.id as string, title, content, by: c.get("user").id, updated_at: t }));
   return c.json({ ok: true, updated_at: t });
