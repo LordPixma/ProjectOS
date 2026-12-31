@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Copy, KeyRound, Plug, Trash2, Upload, Sun, Moon, Monitor } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { DIGEST_DEFAULT, QUIET_DEFAULT, type NotificationPrefs } from "../../shared/prefs";
+import { CalendarSettings } from "../components/CalendarSettings";
 import { PushSettings } from "../components/PushSettings";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
@@ -10,7 +11,7 @@ import { toast, toastError } from "../lib/toast";
 import { cn, timeAgo } from "../lib/util";
 import { Avatar, ColorGrid, Spinner, Switch, Tabs, confirmDialog } from "../components/ui";
 
-type Tab = "profile" | "preferences" | "security" | "claude" | "api";
+type Tab = "profile" | "preferences" | "calendar" | "security" | "claude" | "api";
 
 export default function Account() {
   const [params, setParams] = useSearchParams();
@@ -20,9 +21,10 @@ export default function Account() {
     <div className="h-full overflow-y-auto">
       <div className="max-w-[760px] mx-auto px-4 sm:px-8 py-8">
         <h1 className="text-2xl font-semibold mb-6">My account</h1>
-        <Tabs className="mb-6 overflow-x-auto" value={tab} onChange={setTab} tabs={[{ id: "profile", label: "Profile" }, { id: "preferences", label: "Preferences" }, { id: "security", label: "Password" }, { id: "claude", label: "Connect to Claude" }, { id: "api", label: "API tokens" }]} />
+        <Tabs className="mb-6 overflow-x-auto" value={tab} onChange={setTab} tabs={[{ id: "profile", label: "Profile" }, { id: "preferences", label: "Preferences" }, { id: "calendar", label: "Calendar" }, { id: "security", label: "Password" }, { id: "claude", label: "Connect to Claude" }, { id: "api", label: "API tokens" }]} />
         {tab === "profile" && <Profile />}
         {tab === "preferences" && <Preferences />}
+        {tab === "calendar" && <CalendarSettings />}
         {tab === "security" && <Security />}
         {tab === "claude" && <Connections />}
         {tab === "api" && <Tokens />}

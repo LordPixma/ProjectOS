@@ -167,6 +167,38 @@ Invite someone as a **guest** from a board's Invite button or from Workspace set
 
 A Time tracking column gives each item a timer; time can also be logged by hand in the item's **Time** tab. Every stretch of work is a row in `time_entries` with its person, start and length, and the total in the cell is their sum. **Timesheets** adds them up by week or month in the viewer's time zone and exports CSV. One person has one timer running at a time. The API has the same entries under **Time**.
 
+### Due dates in calendars
+
+**Account → Calendar** puts the due dates of everything assigned to a person in their own calendar (`src/worker/lib/calendar.ts`). It goes one way, from the app to the calendar.
+
+- **Private address.** Works with no setup, in any calendar app that can subscribe to an iCalendar address. The app decides how often it checks.
+- **Google Calendar and Outlook.** Kept up to date within a minute or so, in a separate calendar. Each option stays hidden until its keys are set.
+
+To turn on **Google Calendar**:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Google Calendar API**.
+2. Under **Google Auth Platform**, set up the consent screen for **External** users and add the scope `https://www.googleapis.com/auth/calendar.app.created`. It only reaches calendars this app creates. Then set the publishing status to **In production**: while it's "Testing", people are disconnected after 7 days.
+3. Under **Clients**, create a **Web application** client with the redirect address `https://<your domain>/api/calendar/callback/google`.
+4. Save both values:
+
+   ```bash
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   ```
+
+To turn on **Outlook**:
+
+1. In [Microsoft Entra](https://entra.microsoft.com/) → **App registrations**, register an app for "any organizational directory and personal Microsoft accounts", with the **Web** redirect address `https://<your domain>/api/calendar/callback/microsoft`.
+2. Under **API permissions**, add the delegated Microsoft Graph permissions `Calendars.ReadWrite`, `offline_access`, `openid` and `email`.
+3. Under **Certificates & secrets**, create a client secret. It expires, so note the date. Save the application ID and the secret's value:
+
+   ```bash
+   npx wrangler secret put MICROSOFT_CLIENT_ID
+   npx wrangler secret put MICROSOFT_CLIENT_SECRET
+   ```
+
+Sign-in tokens are stored encrypted with a key made from the client secret, so people connect again after it changes.
+
 ### Importing
 
 **New board → Import** copies boards from monday.com or makes one from a CSV file (`src/worker/lib/import-monday.ts`, `import-csv.ts`). For monday.com, the person pastes their own API token; it's sent with each request and never stored. Up to 5,000 items per board. Files, automations and views aren't copied, and connected boards, mirrors and formulas become text.

@@ -20,6 +20,20 @@ export function localClock(t: number, timezone = "UTC") {
   return { day: `${p.year}-${p.month}-${p.day}`, minutes: +p.hour * 60 + +p.minute, weekend: p.weekday === "Sat" || p.weekday === "Sun" };
 }
 
+export const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/** The moment a clock in a time zone shows this date and time. */
+export function wallToUtc(date: string, time: string, timezone = "UTC") {
+  const want = Date.parse(`${date}T${time}:00Z`);
+  let t = want;
+  // the second pass settles times close to a clock change
+  for (let i = 0; i < 2; i++) {
+    const c = localClock(t, timezone);
+    t += want - (Date.parse(`${c.day}T00:00:00Z`) + c.minutes * 60_000);
+  }
+  return t;
+}
+
 export function isQuiet(p: NotificationPrefs, t: number) {
   if (!p.quiet?.on) return false;
   const { minutes, weekend } = localClock(t, p.timezone);

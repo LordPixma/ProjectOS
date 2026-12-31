@@ -13,6 +13,11 @@ export interface Env {
   TURNSTILE_SECRET?: string; // secret
   APP_URL?: string;
   VAPID_KEY?: string; // secret: P-256 private key (JWK) that signs push notifications
+  // due dates in Google Calendar and Outlook; each is hidden until both of its values are set
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string; // secret
+  MICROSOFT_CLIENT_ID?: string;
+  MICROSOFT_CLIENT_SECRET?: string; // secret
 
   ASSETS: Fetcher;
   DB: D1Database;

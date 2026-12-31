@@ -1,7 +1,7 @@
 // My Work: every item assigned to me across boards, bucketed by due date.
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router";
-import { CheckCircle2, Search, ChevronDown, ChevronRight } from "lucide-react";
+import { Link, useNavigate } from "react-router";
+import { CalendarPlus, CheckCircle2, Search, ChevronDown, ChevronRight } from "lucide-react";
 import type { Column, Item } from "../../shared/types";
 import { api } from "../lib/api";
 import { useOnResume } from "../lib/pwa";
@@ -78,6 +78,7 @@ export default function MyWork() {
             <input className="input pl-9 w-[240px]" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <Switch checked={showDone} onChange={setShowDone} label="Show done" />
+          <Link to="/account?tab=calendar" className="btn-outline btn-sm"><CalendarPlus size={14} /> Add to calendar</Link>
         </div>
         {data.items.length === 0 ? (
           <EmptyState icon={<CheckCircle2 size={40} />} title="Nothing assigned to you">

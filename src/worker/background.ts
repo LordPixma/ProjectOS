@@ -7,6 +7,7 @@ import { executeAction, finishRun, runAutomationsForEvent, runScheduledAutomatio
 import { embedMany, itemToText } from "./lib/ai";
 import { notify } from "./lib/notify";
 import { deliverPush } from "./lib/push";
+import { calendarsTouched, queueSync, sweepCalendars, syncCalendars } from "./lib/calendar";
 import { releaseHeld, sendDigests } from "./lib/digest";
 import { newId, statusLabel } from "../shared/columns";
 import type { Waiter } from "./lib/events";
@@ -15,6 +16,8 @@ import type { Waiter } from "./lib/events";
 
 export async function handleQueue(batch: MessageBatch<DomainEvent>, env: Env, ctx: ExecutionContext) {
   const toIndex = new Set<string>();
+  const changed: DomainEvent[] = [];
+  const synced = new Set<string>();
   for (const msg of batch.messages) {
     const e = msg.body;
     if (e.type === "board.index") {
@@ -26,6 +29,16 @@ export async function handleQueue(batch: MessageBatch<DomainEvent>, env: Env, ct
       await deliverPush(env, e.push!).then(() => msg.ack(), () => msg.retry({ delaySeconds: 60 }));
       continue;
     }
+    if (e.type === "calendar.sync") {
+      // several changes in one batch need one run
+      if (!synced.has(e.userId!)) {
+        synced.add(e.userId!);
+        const more = await syncCalendars(env, e.userId!).catch((err) => console.error("calendar sync failed", String(err)));
+        if (more) await queueSync(env, e.userId!, 20);
+      }
+      msg.ack();
+      continue;
+    }
     if (e.type === "webhook.deliver") {
       await sendWebhook(env, e).then(() => msg.ack(), () => msg.retry({ delaySeconds: 60 }));
       continue;
@@ -34,6 +47,7 @@ export async function handleQueue(batch: MessageBatch<DomainEvent>, env: Env, ct
       await runAutomationsForEvent(env, ctx, e);
       await assignmentNotifications(env, e);
       await deliverWebhooks(env, e);
+      changed.push(e);
       if (e.itemId && e.type !== "item.deleted") toIndex.add(e.itemId);
       msg.ack();
     } catch (err) {
@@ -41,6 +55,7 @@ export async function handleQueue(batch: MessageBatch<DomainEvent>, env: Env, ct
       msg.retry({ delaySeconds: 10 });
     }
   }
+  await calendarsTouched(env, changed).then((people) => Promise.all(people.map((p) => queueSync(env, p, 3)))).catch((err) => console.warn("calendars wait for the next sweep", String(err)));
   if (toIndex.size) await indexItems(env, [...toIndex]).catch((err) => console.warn("vector indexing skipped", String(err)));
 }
 
@@ -148,7 +163,7 @@ export async function handleScheduled(controller: ScheduledController, env: Env,
     return;
   }
   // every 15 minutes; automations are set by the hour, so they run on its first tick
-  const results = await Promise.allSettled([releaseHeld(env, t), sendDigests(env, t), new Date(t).getUTCMinutes() < 15 ? runScheduledAutomations(env, ctx, t) : undefined]);
+  const results = await Promise.allSettled([releaseHeld(env, t), sendDigests(env, t), sweepCalendars(env, t), new Date(t).getUTCMinutes() < 15 ? runScheduledAutomations(env, ctx, t) : undefined]);
   for (const r of results) if (r.status === "rejected") console.error("scheduled run failed", String(r.reason));
 }
 

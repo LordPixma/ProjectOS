@@ -41,6 +41,7 @@ This is the feature set I built against. It was assembled from the core of monda
 | Timesheets: time per person, item or board by week or month, filters, corrections, CSV export | monday | ✅ |
 | Copy boards from monday.com with groups, columns, items, subitems, people, tracked time and comments | ClickUp importer | ✅ |
 | New boards from CSV files, with column types and date order worked out from the data | both | ✅ |
+| Due dates in your own calendar: private iCalendar address, plus Google Calendar and Outlook sync (needs keys) | both | ✅ |
 | Public read-only share link | monday shareable boards | ✅ |
 
 ## 3. Column types (27)

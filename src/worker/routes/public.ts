@@ -5,6 +5,7 @@ import { first, notFound, toBoard, toColumn, toView, all, badRequest } from "../
 import { verifyTurnstile } from "../lib/auth";
 import { createItem } from "../lib/items";
 import { emit, track } from "../lib/events";
+import { dueDates, toIcs } from "../lib/calendar";
 import { loadBundle } from "./boards";
 import { HTTPException } from "hono/http-exception";
 import type { FormSettings } from "../../shared/types";
@@ -69,6 +70,16 @@ r.get("/boards/:token", async (c) => {
     members: bundle.members.map((m) => ({ id: m.id, name: m.name, color: m.color, email: "", role: "viewer" })),
     views: bundle.views.filter((v) => v.type !== "form"),
   });
+});
+
+/** Someone's due dates, for a calendar app subscribed to their private address. */
+r.get("/calendar/:file", async (c) => {
+  const token = c.req.param("file").replace(/\.ics$/, "");
+  const { success } = await c.env.API_LIMITER.limit({ key: `ics:${token}` }).catch(() => ({ success: true }));
+  if (!success) throw new HTTPException(429, { message: "Too many requests" });
+  const feed = await first<{ user_id: string }>(c.env.DB, "SELECT user_id FROM calendar_feeds WHERE token = ?", token);
+  if (!feed) notFound("This calendar address is no longer active");
+  return c.body(toIcs(c.env.APP_NAME, await dueDates(c.env, feed.user_id)), 200, { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'inline; filename="due-dates.ics"' });
 });
 
 export default r;

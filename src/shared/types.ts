@@ -523,7 +523,8 @@ export interface DomainEvent {
     | "column.changed"
     | "board.index" // internal: (re)embed every item on a board after bulk creation
     | "webhook.deliver" // internal: one webhook delivery (first test, or a retry)
-    | "push.deliver"; // internal: one notification to a person's devices
+    | "push.deliver" // internal: one notification to a person's devices
+    | "calendar.sync"; // internal: bring userId's connected calendars up to date
   workspaceId: ID;
   boardId: ID;
   itemId?: ID;
