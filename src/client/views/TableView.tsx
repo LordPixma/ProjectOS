@@ -39,7 +39,8 @@ export default function TableView({ view, items, openItem, updateSettings }: Vie
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const template = `6px 40px ${nameW}px ${columns.map((c) => `${c.width}px`).join(" ")} 48px`;
+  // The name column stays put while the rest scrolls, so on a phone it may only take part of the width.
+  const template = `6px 40px min(${nameW}px, 48vw) ${columns.map((c) => `${c.width}px`).join(" ")} 48px`;
   const byGroup = (gid: string) => items.filter((i) => i.group_id === gid);
   const sorted = !!view.settings.sort?.length;
 
@@ -441,9 +442,9 @@ function BulkBar({ ids, clear }: { ids: string[]; clear: () => void }) {
   const [aiPrompt, setAiPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 card shadow-pop flex items-center gap-1 pl-0 pr-2 h-14 animate-pop">
+    <div className="above-tabs fixed left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100vw-1rem)] overflow-x-auto card shadow-pop flex items-center gap-1 pl-0 pr-2 h-14 animate-pop">
       <div className="bg-primary text-white h-full px-4 flex items-center text-lg font-semibold rounded-l-xl">{ids.length}</div>
-      <div className="px-3 text-sm font-medium">{bundle.board.item_noun}{ids.length > 1 ? "s" : ""} selected</div>
+      <div className="hidden sm:block px-3 text-sm font-medium">{bundle.board.item_noun}{ids.length > 1 ? "s" : ""} selected</div>
       <Dropdown placement="bottom" trigger={({ toggle, ref }) => <button ref={ref} onClick={toggle} className="btn-ghost flex-col h-12 gap-0 text-xs"><Pencil size={16} />Set status</button>}>
         {(close) => (
           <div className="menu w-[220px] max-h-[320px] overflow-y-auto">

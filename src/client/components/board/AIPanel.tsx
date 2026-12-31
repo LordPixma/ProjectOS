@@ -17,7 +17,7 @@ export default function AIPanel({ onClose }: { onClose: () => void }) {
   return (
     <>
       <div className="fixed inset-0 z-30" onMouseDown={onClose} />
-      <aside className="fixed top-0 right-0 bottom-0 z-30 w-[min(480px,100vw)] bg-surface shadow-pop border-l border-line flex flex-col animate-slide">
+      <aside className="safe-right fixed top-0 right-0 bottom-0 z-30 w-[min(480px,100vw)] bg-surface shadow-pop border-l border-line flex flex-col animate-slide">
         <div className="flex items-center gap-2 px-5 pt-4">
           <Sparkles size={18} className="text-brand" />
           <h2 className="font-semibold text-lg flex-1">AI assistant</h2>

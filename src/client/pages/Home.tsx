@@ -9,6 +9,7 @@ import { addDays, differenceInCalendarDays, format, parseISO, startOfMonth, addM
 import type { Column, Item } from "../../shared/types";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
+import { useOnResume } from "../lib/pwa";
 import { toastError } from "../lib/toast";
 import { cn, timeAgo } from "../lib/util";
 import { Avatar, AvatarStack, Markdown, Spinner } from "../components/ui";
@@ -103,12 +104,16 @@ export default function Home() {
   const tab = (params.get("tab") as Tab) || "overview";
   const setTab = (t: Tab) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
 
-  useEffect(() => {
+  const load = () => {
     if (!workspace) return;
-    setPf(null);
     api.get<Portfolio>(`/portfolio?workspace=${workspace.id}`).then(setPf).catch(toastError);
-    api.get<Recent>("/recent").then(setRecent).catch(() => setRecent({ activity: [] }));
+    api.get<Recent>("/recent").then(setRecent).catch(() => setRecent((r) => r ?? { activity: [] }));
+  };
+  useEffect(() => {
+    setPf(null);
+    load();
   }, [workspace?.id, tree?.boards.length]);
+  useOnResume(load);
 
   const t = pf?.totals;
   const active = pf?.boards.filter((b) => b.health !== "complete" && b.health !== "empty").length ?? 0;

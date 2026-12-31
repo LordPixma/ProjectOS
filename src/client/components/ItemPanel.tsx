@@ -6,6 +6,7 @@ import type { Activity, Column, FileRecord, Item, Update } from "../../shared/ty
 import { useBoardCtx } from "../lib/board";
 import { useApp } from "../lib/app";
 import { api, fileUrl } from "../lib/api";
+import { useOnResume } from "../lib/pwa";
 import { toast, toastError } from "../lib/toast";
 import { cn, fmtBytes, timeAgo } from "../lib/util";
 import { Avatar, Dropdown, Icon, InlineEdit, Markdown, MenuDivider, MenuItem, Spinner, Tabs, confirmDialog, EmptyState } from "./ui";
@@ -46,6 +47,7 @@ export function ItemPanel({ itemId, onClose, onOpenItem }: { itemId: string; onC
     setSummary(null);
     load();
   }, [load]);
+  useOnResume(load);
 
   // live updates
   useEffect(
@@ -165,7 +167,7 @@ function Drawer({ children, onClose }: { children: React.ReactNode; onClose: () 
   return (
     <>
       <div className="fixed inset-0 z-30 bg-black/10" onMouseDown={onClose} />
-      <aside className="fixed top-0 right-0 bottom-0 z-30 w-[min(720px,100vw)] bg-surface shadow-pop border-l border-line flex flex-col animate-slide">{children}</aside>
+      <aside className="safe-right fixed top-0 right-0 bottom-0 z-30 w-[min(720px,100vw)] bg-surface shadow-pop border-l border-line flex flex-col animate-slide">{children}</aside>
     </>
   );
 }

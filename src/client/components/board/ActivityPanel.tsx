@@ -41,7 +41,7 @@ export default function ActivityPanel({ onClose, onOpenItem }: { onClose: () => 
   return (
     <>
       <div className="fixed inset-0 z-30" onMouseDown={onClose} />
-      <aside className="fixed top-0 right-0 bottom-0 z-30 w-[min(520px,100vw)] bg-surface shadow-pop border-l border-line flex flex-col animate-slide">
+      <aside className="safe-right fixed top-0 right-0 bottom-0 z-30 w-[min(520px,100vw)] bg-surface shadow-pop border-l border-line flex flex-col animate-slide">
         <div className="flex items-center gap-2 px-5 py-4 border-b border-line-soft">
           <History size={18} />
           <h2 className="font-semibold text-lg flex-1">Activity log</h2>

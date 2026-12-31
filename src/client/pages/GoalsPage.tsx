@@ -7,6 +7,7 @@ import { CalendarDays, ChevronDown, ChevronRight, CircleX, ExternalLink, MoreHor
 import type { BoardBundle, Column, Goal, Member } from "../../shared/types";
 import { api } from "../lib/api";
 import { useApp } from "../lib/app";
+import { useOnResume } from "../lib/pwa";
 import { toastError, toast } from "../lib/toast";
 import { cn, fmtDate, textOn, todayISO } from "../lib/util";
 import { Avatar, Dropdown, EmptyState, MenuDivider, MenuItem, Modal, PageLoader, confirmDialog } from "../components/ui";
@@ -78,6 +79,7 @@ export default function GoalsPage() {
     setGoals(null);
     load();
   }, [load]);
+  useOnResume(load);
 
   const users = useMemo(() => Object.fromEntries(members.map((m) => [m.id, m])), [members]);
   const byId = useMemo(() => new Map((goals ?? []).map((g) => [g.id, g])), [goals]);

@@ -1860,7 +1860,7 @@ export default function AutomationsPanel({ onClose }: { onClose: () => void }) {
   const enabledCount = list?.filter((a) => a.enabled).length ?? 0;
 
   return (
-    <div className="fixed right-0 top-0 bottom-0 z-30 w-[560px] max-w-full bg-surface border-l border-line-soft shadow-pop animate-slide flex flex-col">
+    <div className="safe-right fixed right-0 top-0 bottom-0 z-30 w-[560px] max-w-full bg-surface border-l border-line-soft shadow-pop animate-slide flex flex-col">
       <div className="px-5 pt-4 pb-0 flex items-center gap-2.5">
         <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary to-brand text-white flex items-center justify-center">
           <Workflow size={17} />

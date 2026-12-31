@@ -5,6 +5,7 @@ import { Bell, CheckCheck, Trash2, AtSign, UserPlus, MessageSquare, Clock, Workf
 import type { Notification } from "../../shared/types";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
+import { useOnResume } from "../lib/pwa";
 import { toastError } from "../lib/toast";
 import { cn, timeAgo } from "../lib/util";
 import { Avatar, EmptyState, Spinner, Tabs } from "../components/ui";
@@ -36,6 +37,7 @@ export default function Inbox() {
     window.addEventListener("dw:notification", on);
     return () => window.removeEventListener("dw:notification", on);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useOnResume(load);
 
   const mark = async (ids: string[] | "all", unread = false) => {
     setList((l) => l?.map((n) => (ids === "all" || ids.includes(n.id) ? { ...n, read_at: unread ? null : Date.now() } : n)) ?? l);

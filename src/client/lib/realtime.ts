@@ -37,13 +37,27 @@ export function useRoom(path: string | null, onEvent: Handler) {
         }
       };
       ws.onclose = () => {
+        if (wsRef.current !== ws) return; // replaced or stopped
         setConnected(false);
         clearInterval(ping);
         if (!stopped) timer = setTimeout(connect, Math.min(15000, 500 * 2 ** retry++));
       };
     };
     connect();
+    // After a spell in the background the socket may be dead without knowing it: start a fresh one.
+    const reconnect = () => {
+      const old = wsRef.current;
+      wsRef.current = null;
+      old?.close();
+      clearInterval(ping);
+      clearTimeout(timer);
+      setConnected(false);
+      retry = 0;
+      connect();
+    };
+    window.addEventListener("dw:resume", reconnect);
     return () => {
+      window.removeEventListener("dw:resume", reconnect);
       stopped = true;
       clearInterval(ping);
       clearTimeout(timer);

@@ -9,6 +9,7 @@ import type { Doc } from "../../shared/types";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
 import { useRoom } from "../lib/realtime";
+import { useOnResume } from "../lib/pwa";
 import { toast, toastError } from "../lib/toast";
 import { cn, timeAgo } from "../lib/util";
 import { mdToText } from "../lib/markdown";
@@ -214,17 +215,20 @@ export default function DocPage() {
   const hasLocalEdits = () => Object.keys(pending.current).length > 0 || inflight.current;
 
   // ---- realtime ----
+  const receive = (ev: { id: string; title: string; content: string; by: string; updated_at: number }) => {
+    if (ev.id !== docId.current) return;
+    if (ownSaves.current.has(ev.updated_at) || ev.updated_at <= baseUpdatedAt.current) return;
+    if (hasLocalEdits()) setRemote({ title: ev.title, content: ev.content, by: ev.by, updated_at: ev.updated_at });
+    else applyRemote(ev);
+  };
+  // Someone may have edited it while this device was asleep or offline.
+  useOnResume(() => {
+    if (id && doc) api.get<DocResponse>(`/docs/${id}`).then((d) => receive({ id, title: d.title, content: d.content ?? "", by: d.editor?.id ?? "", updated_at: d.updated_at })).catch(() => undefined);
+  });
   const room = useRoom(id ? `doc/${id}` : null, (raw) => {
     const e = raw as unknown as { t: string; [k: string]: unknown };
     if (e.t === "doc.update") {
-      const ev = e as unknown as { id: string; title: string; content: string; by: string; updated_at: number };
-      if (ev.id !== docId.current) return;
-      if (ownSaves.current.has(ev.updated_at) || ev.updated_at <= baseUpdatedAt.current) return;
-      if (hasLocalEdits()) {
-        setRemote({ title: ev.title, content: ev.content, by: ev.by, updated_at: ev.updated_at });
-      } else {
-        applyRemote(ev);
-      }
+      receive(e as unknown as Parameters<typeof receive>[0]);
     } else if (e.t === "typing") {
       const uid = String(e.userId ?? "");
       if (!uid || uid === me?.id) return;

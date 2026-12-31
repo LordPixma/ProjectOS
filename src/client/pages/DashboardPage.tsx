@@ -12,6 +12,7 @@ import type { Column, Dashboard, FilterRule, Goal, Group, ID, Item, Member, Widg
 import { matchRule, statusLabel, type ValueContext } from "../../shared/columns";
 import { api } from "../lib/api";
 import { useApp } from "../lib/app";
+import { useOnResume } from "../lib/pwa";
 import { toastError } from "../lib/toast";
 import { cn, fmtDate, timeAgo, todayISO, toISO } from "../lib/util";
 import { Avatar, Dropdown, EmptyState, InlineEdit, Markdown, MenuDivider, MenuItem, MenuLabel, Modal, PageLoader, confirmDialog } from "../components/ui";
@@ -236,6 +237,8 @@ export default function DashboardPage() {
     setGoals(null);
     load();
   }, [load]);
+
+  useOnResume(() => load(!!data));
 
   // auto-refresh every 60s (and keep "updated x ago" fresh)
   useEffect(() => {

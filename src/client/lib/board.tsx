@@ -2,7 +2,7 @@
 // and exposes optimistic mutation helpers. BoardContext shares it with views and cells.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Board, BoardBundle, Column, Group, Item, Member, RealtimeEvent, Update, View, ViewSettings } from "../../shared/types";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { useRoom } from "./realtime";
 import { toast, toastError } from "./toast";
 import { matchFilters, sortKey, type ValueContext } from "../../shared/columns";
@@ -19,19 +19,25 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
   const [error, setError] = useState<string | null>(null);
   const updateListeners = useRef(new Set<(u: Update | { deleted: string; item_id: string }) => void>());
 
+  const loaded = useRef(false);
+  loaded.current = !!bundle;
   const load = useCallback(async () => {
     if (!boardId && !opts.publicToken) return;
     try {
-      setError(null);
       const b = opts.publicToken ? await api.get<BoardBundle>(`/public/boards/${opts.publicToken}`) : await api.get<BoardBundle>(`/boards/${boardId}`);
       setBundle(b);
+      setError(null);
     } catch (e) {
+      // Keep showing the board we have if this was only a bad connection.
+      if (loaded.current && e instanceof ApiError && e.temporary) return;
       setError((e as Error).message);
     }
   }, [boardId, opts.publicToken]);
 
   useEffect(() => {
     setBundle(null);
+    setError(null);
+    loaded.current = false;
     load();
   }, [load]);
 
@@ -98,7 +104,7 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
   // Re-sync after reconnects (we may have missed events).
   const wasConnected = useRef(false);
   useEffect(() => {
-    if (room.connected && wasConnected.current === false && bundle) load();
+    if (room.connected && wasConnected.current === false && (bundle || error)) load();
     wasConnected.current = room.connected;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room.connected]);

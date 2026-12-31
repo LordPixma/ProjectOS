@@ -7,6 +7,8 @@ import { AppProvider, useApp } from "./lib/app";
 import { Toaster } from "./lib/toast";
 import { ConfirmHost, PageLoader, PromptHost } from "./components/ui";
 import { Layout } from "./components/Layout";
+import { OfflineScreen } from "./components/Pwa";
+import { startPwa } from "./lib/pwa";
 import { AuthPage, InvitePage, ForgotPage, ResetPage } from "./pages/Auth";
 
 const HomePage = lazy(() => import("./pages/Home"));
@@ -24,9 +26,10 @@ const DevelopersPage = lazy(() => import("./pages/Developers"));
 const TrashPage = lazy(() => import("./pages/Trash"));
 
 function Protected({ children }: { children: React.ReactNode }) {
-  const { me, loading } = useApp();
+  const { me, loading, unreachable } = useApp();
   const loc = useLocation();
   if (loading) return <div className="h-full flex"><PageLoader /></div>;
+  if (!me && unreachable) return <OfflineScreen />;
   if (!me) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   return <>{children}</>;
 }
@@ -70,12 +73,15 @@ function App() {
 // A deploy replaces the hashed files, so a tab opened before it can ask for a chunk that's gone.
 // Reload to pick up the new version; the timestamp stops a reload loop if the chunk really is broken.
 window.addEventListener("vite:preloadError", (e) => {
+  if (!navigator.onLine) return; // reloading would lose the open page; the page error screen offers a retry
   const last = Number(sessionStorage.getItem("dw:chunk-reload") ?? 0);
   if (Date.now() - last < 30_000) return;
   sessionStorage.setItem("dw:chunk-reload", String(Date.now()));
   e.preventDefault();
   window.location.reload();
 });
+
+startPwa();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

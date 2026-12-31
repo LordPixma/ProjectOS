@@ -5,7 +5,7 @@ import { NavLink, Outlet, useNavigate, useLocation, Link } from "react-router";
 import {
   Bell, ChevronDown, ChevronRight, FileText, Folder, LayoutDashboard, LogOut, Moon, MoreHorizontal, Plus, Search,
   Settings, Star, Sun, Target, Trash2, User as UserIcon, PanelLeftClose, PanelLeft, Sparkles, FolderPlus, Pencil, Monitor,
-  ListChecks, Inbox, ArrowUpRight, ChevronsUpDown, Radio, Menu, X,
+  ListChecks, Inbox, ArrowUpRight, Download, Folders, ChevronsUpDown, Radio, Menu, X,
 } from "lucide-react";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
@@ -13,6 +13,7 @@ import { cn } from "../lib/util";
 import { Avatar, Dropdown, MenuDivider, MenuItem, MenuLabel, confirmDialog, promptDialog } from "./ui";
 import { CommandPalette } from "./CommandPalette";
 import { CreateBoardModal } from "./CreateBoardModal";
+import { InstallBanner, OfflineBanner, PageBoundary, useInstall } from "./Pwa";
 import { toastError } from "../lib/toast";
 
 /** true at ≥1024px: the sidebar is docked; below that it becomes a slide-out drawer. */
@@ -34,6 +35,7 @@ export function Layout() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("dw:sidebar") === "1");
   const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
+  const { way: installWay, install, dialog: installDialog } = useInstall();
   const [createBoard, setCreateBoard] = useState<{ folderId?: string | null; ai?: boolean } | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -70,20 +72,27 @@ export function Layout() {
       {!wide && (
         <div className={cn("fixed inset-0 z-40 transition-[visibility] duration-200", drawer ? "visible" : "invisible")} aria-hidden={!drawer}>
           <div className={cn("absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-200", drawer ? "opacity-100" : "opacity-0")} onClick={() => setDrawer(false)} />
-          <div className={cn("absolute inset-y-0 left-0 max-w-[86vw] flex bg-bg shadow-pop transition-transform duration-200", drawer ? "translate-x-0" : "-translate-x-full")}>{sidebar}</div>
+          <div className={cn("safe-left absolute inset-y-0 left-0 max-w-[86vw] flex bg-bg shadow-pop transition-transform duration-200", drawer ? "translate-x-0" : "-translate-x-full")}>{sidebar}</div>
         </div>
       )}
       <main className="flex-1 min-w-0 flex flex-col">
+        <OfflineBanner />
+        <InstallBanner onInstall={install} />
         <TopBar
           menuButton={!wide || collapsed}
           onMenu={() => (wide ? setSidebar(false) : setDrawer(true))}
           onSearch={() => setPalette(true)}
           onCreateBoard={(ai) => setCreateBoard({ ai })}
+          onInstall={installWay ? install : undefined}
         />
         <div className="flex-1 min-h-0 flex flex-col relative">
-          <Outlet />
+          <PageBoundary path={loc.pathname}>
+            <Outlet />
+          </PageBoundary>
         </div>
+        <TabBar onBoards={() => setDrawer(true)} />
       </main>
+      {installDialog}
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
       <CreateBoardModal open={!!createBoard} folderId={createBoard?.folderId ?? null} ai={!!createBoard?.ai} onClose={() => setCreateBoard(null)} />
     </div>
@@ -117,7 +126,7 @@ function useCrumbs() {
   return [];
 }
 
-function TopBar({ menuButton, onMenu, onSearch, onCreateBoard }: { menuButton: boolean; onMenu: () => void; onSearch: () => void; onCreateBoard: (ai: boolean) => void }) {
+function TopBar({ menuButton, onMenu, onSearch, onCreateBoard, onInstall }: { menuButton: boolean; onMenu: () => void; onSearch: () => void; onCreateBoard: (ai: boolean) => void; onInstall?: () => void }) {
   const { me, workspace, unread, live, logout, refreshTree, tree } = useApp();
   const updateMe = useUpdateMe();
   const nav = useNavigate();
@@ -203,6 +212,7 @@ function TopBar({ menuButton, onMenu, onSearch, onCreateBoard }: { menuButton: b
               <MenuItem icon={<UserIcon size={14} />} onClick={() => { close(); nav("/account"); }}>My profile</MenuItem>
               <MenuItem icon={<Settings size={14} />} onClick={() => { close(); nav("/workspace"); }}>Workspace & members</MenuItem>
               <MenuItem icon={<Trash2 size={14} />} onClick={() => { close(); nav("/trash"); }}>Archive & trash</MenuItem>
+              {onInstall && <MenuItem icon={<Download size={14} />} onClick={() => { close(); onInstall(); }}>Install app</MenuItem>}
               <MenuDivider />
               <MenuLabel>Theme</MenuLabel>
               {(["dark", "light", "system"] as const).map((t) => (
@@ -211,12 +221,35 @@ function TopBar({ menuButton, onMenu, onSearch, onCreateBoard }: { menuButton: b
                 </MenuItem>
               ))}
               <MenuDivider />
-              <MenuItem icon={<LogOut size={14} />} onClick={() => { close(); logout(); }}>Log out</MenuItem>
+              <MenuItem icon={<LogOut size={14} />} onClick={() => { close(); logout().catch(toastError); }}>Log out</MenuItem>
             </div>
           )}
         </Dropdown>
       </div>
     </header>
+  );
+}
+
+/* ------------------------------------------------------------------ phone tab bar */
+
+function TabBar({ onBoards }: { onBoards: () => void }) {
+  const { unread } = useApp();
+  const loc = useLocation();
+  const inBoards = /^\/(boards|docs|dashboards)\//.test(loc.pathname);
+  const tab = (active: boolean) => cn("flex-1 h-14 flex flex-col items-center justify-center gap-1 text-[11px] font-medium", active ? "text-primary" : "text-fg-3");
+  return (
+    <nav className="phone-only shrink-0 border-t border-line-soft bg-bg z-20 pb-[env(safe-area-inset-bottom)]" aria-label="Main">
+      <NavLink to="/" end className={({ isActive }) => tab(isActive)}><LayoutDashboard size={20} />Dashboard</NavLink>
+      <NavLink to="/my-work" className={({ isActive }) => tab(isActive)}><ListChecks size={20} />My work</NavLink>
+      <button className={tab(inBoards)} onClick={onBoards}><Folders size={20} />Boards</button>
+      <NavLink to="/inbox" className={({ isActive }) => tab(isActive)} aria-label={unread ? `Inbox, ${unread} unread` : "Inbox"}>
+        <span className="relative">
+          <Inbox size={20} />
+          {unread > 0 && <span className="absolute -top-1.5 left-3 min-w-4 h-4 px-1 rounded-full bg-danger text-white text-[10px] leading-4 text-center">{unread > 99 ? "99+" : unread}</span>}
+        </span>
+        Inbox
+      </NavLink>
+    </nav>
   );
 }
 

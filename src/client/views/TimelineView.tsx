@@ -12,7 +12,7 @@ import type { ViewProps } from "./types";
 
 type Zoom = "days" | "weeks" | "months";
 const DAY_W: Record<Zoom, number> = { days: 36, weeks: 16, months: 5 };
-const LEFT_W = 280;
+const LEFT_W = window.innerWidth < 768 ? 150 : 280;
 const ROW_H = 36;
 const GROUP_H = 40;
 const HEAD_ROW = 26;

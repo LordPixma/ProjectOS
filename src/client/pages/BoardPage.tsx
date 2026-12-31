@@ -50,7 +50,7 @@ export default function BoardPage() {
     return applyView(board.derived.topItems, board.derived.columns, s, me?.id, board.derived.ctx);
   }, [board.derived, view, search, personId, me?.id]);
 
-  if (board.error) return <EmptyState icon="🔍" title="Board not found">{board.error}</EmptyState>;
+  if (board.error) return <EmptyState icon="🔍" title={navigator.onLine ? "Board not found" : "You're offline"}>{board.error}</EmptyState>;
   if (!board.bundle || !board.derived || !view) return <PageLoader />;
 
   const b = board.bundle.board;

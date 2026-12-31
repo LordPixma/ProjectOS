@@ -149,6 +149,16 @@ src/worker/            Hono app, routes/, lib/ (auth, perms, items, automations,
 src/client/            React 19 SPA: pages/, views/ (8 board views), components/, cells/, lib/
 ```
 
+## Mobile app (PWA)
+
+The web app installs as an app. On iPhone or iPad: Share → Add to Home Screen. On Android, or Chrome and Edge on a computer: profile menu → Install app.
+
+- `public/manifest.webmanifest` and `public/icons/`: name, icons and shortcuts.
+- `public/sw.js`: the service worker. It stores only the app's own files, never anything from `/api`, so no workspace data is kept on the device. Pages come from the network first, with the saved copy as the fallback when there's no answer within 4 seconds. It's registered in production builds only (`npm run build && npm run preview` to try it locally).
+- `src/client/lib/pwa.ts`: install prompt, connection state, and the `dw:resume` event, which makes open pages reconnect and refetch after the app was in the background for 30 seconds or lost its connection.
+
+Offline, what's already on screen stays readable, but changes don't save. There are no push notifications yet.
+
 ## Claude connector (MCP)
 
 The Worker is also a remote MCP server at `/mcp`, so ProjectOS can be added to Claude (or any MCP client) as a custom connector:

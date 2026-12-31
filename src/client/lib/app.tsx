@@ -1,7 +1,8 @@
 // Global app state: session, workspaces, sidebar tree, members, notifications.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { BoardSummary, Dashboard, Doc, Folder, Member, Notification, Team, User, Workspace } from "../../shared/types";
-import { api } from "./api";
+import { api, ApiError } from "./api";
+import { useOnResume } from "./pwa";
 import { useRoom } from "./realtime";
 import { toast } from "./toast";
 
@@ -21,6 +22,8 @@ export interface Tree {
 interface AppCtx {
   me: Me | null;
   loading: boolean;
+  /** the server didn't answer, so we don't know whether you're signed in */
+  unreachable: boolean;
   config: { appName: string; turnstileSiteKey: string | null; accessEnabled: boolean; emailEnabled: boolean } | null;
   workspaces: Workspace[];
   workspace: Workspace | null;
@@ -53,6 +56,7 @@ export function useApp() {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unreachable, setUnreachable] = useState(false);
   const [config, setConfig] = useState<AppCtx["config"]>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [wsId, setWsId] = useState<string | null>(() => localStorage.getItem("dw:ws"));
@@ -62,8 +66,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [unread, setUnread] = useState(0);
 
   const refreshMe = useCallback(async () => {
-    const r = await api.get<{ user: Me | null }>("/auth/me").catch(() => ({ user: null }));
-    setMe(r.user);
+    try {
+      setMe((await api.get<{ user: Me | null }>("/auth/me")).user);
+      setUnreachable(false);
+    } catch (e) {
+      // Without an answer we don't know, so don't treat it as signed out.
+      if (e instanceof ApiError && e.temporary) setUnreachable(true);
+      else setMe(null);
+    }
   }, []);
 
   useEffect(() => {
@@ -73,6 +83,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("dw:unauthorized", onUnauth);
   }, [refreshMe]);
 
+  const refreshUnread = useCallback(() => api.get<{ unread: number }>("/notifications?unread=1").then((r) => setUnread(r.unread)).catch(() => undefined), []);
+
   const refreshWorkspaces = useCallback(async () => {
     const list = await api.get<Workspace[]>("/workspaces");
     setWorkspaces(list);
@@ -81,10 +93,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (me) {
-      refreshWorkspaces();
-      api.get<{ unread: number }>("/notifications?unread=1").then((r) => setUnread(r.unread)).catch(() => undefined);
+      refreshWorkspaces().catch(() => undefined);
+      refreshUnread();
     }
-  }, [me, refreshWorkspaces]);
+  }, [me, refreshWorkspaces, refreshUnread]);
+
+  // Unread count on the installed app's icon, where the device supports it
+  useEffect(() => {
+    if ("setAppBadge" in navigator) (me ? navigator.setAppBadge(unread) : navigator.clearAppBadge()).catch(() => undefined);
+  }, [me, unread]);
 
   const refreshTree = useCallback(async () => {
     if (!wsId) return;
@@ -105,12 +122,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshMembers().catch(() => undefined);
   }, [me, wsId, refreshTree, refreshMembers]);
 
+  useOnResume(() => {
+    if (!me) return void refreshMe();
+    refreshWorkspaces().catch(() => undefined);
+    refreshTree().catch(() => undefined);
+    refreshMembers().catch(() => undefined);
+    refreshUnread();
+  });
+
   // Theme
   useEffect(() => {
     const pref = me?.settings?.theme ?? (JSON.parse(localStorage.getItem("dw:theme") ?? '"dark"') as string);
-    const apply = () => document.documentElement.classList.toggle("dark", pref === "dark" || (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches));
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const dark = pref === "dark" || (pref === "system" && system.matches);
+      document.documentElement.classList.toggle("dark", dark);
+      // colours the phone's status bar to match
+      document.querySelector("meta[name=theme-color]")?.setAttribute("content", dark ? "#070b16" : "#eef2f9");
+    };
     apply();
+    system.addEventListener("change", apply);
     localStorage.setItem("dw:theme", JSON.stringify(pref));
+    return () => system.removeEventListener("change", apply);
   }, [me?.settings?.theme]);
 
   // Personal realtime channel (notifications)
@@ -129,6 +162,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value: AppCtx = {
     me,
     loading,
+    unreachable,
     config,
     workspaces,
     workspace,

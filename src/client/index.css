@@ -97,6 +97,24 @@ body,
 #root {
   height: 100%;
 }
+
+/* ---- phones and the installed app ---- */
+:root { --tabs: 0px; }
+/* Keep clear of notches and rounded corners. Things fixed to an edge need it as well. */
+#root { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.safe-left { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.safe-right { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0; }
+.above-tabs { bottom: calc(1.25rem + var(--tabs) + env(safe-area-inset-bottom)); }
+.phone-only { display: none; }
+/* Upright phones only: held sideways, there's no height to spare for a tab bar. */
+@media (max-width: 767px) and (min-height: 481px) {
+  :root { --tabs: 3.5rem; }
+  .phone-only { display: flex; }
+}
+/* No hover on touch screens, so show the buttons that normally appear on hover. */
+@media (hover: none) {
+  :is(button, :has(button)).opacity-0[class*="group-hover"] { opacity: 0.7; }
+}
 body {
   @apply bg-bg text-fg font-sans antialiased;
   font-size: 14px;

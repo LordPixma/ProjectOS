@@ -1,0 +1,74 @@
+// Installed-app support: service worker, install prompt, connection state, and coming back from the background.
+import { useEffect, useRef, useSyncExternalStore } from "react";
+
+interface InstallPromptEvent extends Event {
+  prompt: () => Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/.test(navigator.userAgent);
+const standalone = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+
+let promptEvent: InstallPromptEvent | null = null;
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach((l) => l());
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+
+/** Call once at startup: the browser may offer the install prompt before anything has rendered. */
+export function startPwa() {
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault(); // we show our own button
+    promptEvent = e as InstallPromptEvent;
+    changed();
+  });
+  window.addEventListener("appinstalled", () => {
+    promptEvent = null;
+    changed();
+  });
+  window.addEventListener("offline", changed);
+  window.addEventListener("online", () => {
+    changed();
+    resume();
+  });
+  // Phones suspend a hidden app and drop its connections without telling it.
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 30_000) resume();
+  });
+
+  // Not on public forms and shared boards: their visitors aren't using the app.
+  if (import.meta.env.PROD && "serviceWorker" in navigator && !/^\/(f|share)\//.test(location.pathname)) {
+    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => undefined);
+  }
+}
+
+const resume = () => window.dispatchEvent(new Event("dw:resume"));
+
+/** Run when the app is back after a while in the background, or back online: what's on screen may be out of date. */
+export function useOnResume(fn: () => void) {
+  const latest = useRef(fn);
+  latest.current = fn;
+  useEffect(() => {
+    const on = () => latest.current();
+    window.addEventListener("dw:resume", on);
+    return () => window.removeEventListener("dw:resume", on);
+  }, []);
+}
+
+export const useOnline = () => useSyncExternalStore(subscribe, () => navigator.onLine);
+
+/** How this device can install the app: its own prompt, instructions to follow, or null (installed, or can't). */
+export type InstallWay = "prompt" | "ios" | "android" | null;
+export const useInstallWay = (): InstallWay =>
+  useSyncExternalStore(subscribe, () => (standalone() ? null : promptEvent ? "prompt" : isIOS ? "ios" : isAndroid ? "android" : null));
+
+export async function promptInstall() {
+  const e = promptEvent;
+  promptEvent = null; // the browser allows one use
+  await e?.prompt();
+  changed();
+}

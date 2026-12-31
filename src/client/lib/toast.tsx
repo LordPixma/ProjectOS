@@ -29,7 +29,7 @@ export function Toaster() {
     return () => void listeners.delete(l);
   }, []);
   return (
-    <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 items-center pointer-events-none">
+    <div className="above-tabs fixed left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100vw-1.5rem)] flex flex-col gap-2 items-center pointer-events-none">
       {items.map((t) => (
         <div
           key={t.id}

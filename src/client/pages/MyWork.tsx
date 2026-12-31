@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { CheckCircle2, Search, ChevronDown, ChevronRight } from "lucide-react";
 import type { Column, Item } from "../../shared/types";
 import { api } from "../lib/api";
+import { useOnResume } from "../lib/pwa";
 import { toastError } from "../lib/toast";
 import { fmtDate, todayISO, toISO, useLocal, cn } from "../lib/util";
 import { Spinner, EmptyState, Switch } from "../components/ui";
@@ -30,6 +31,7 @@ export default function MyWork() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set(["done"]));
   const load = () => api.get<Data>("/my-work").then(setData).catch(toastError);
   useEffect(() => void load(), []);
+  useOnResume(load);
 
   const buckets = useMemo(() => {
     const out = new Map<string, Data["items"]>();

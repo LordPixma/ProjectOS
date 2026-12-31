@@ -3,6 +3,10 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
+  /** No answer, or a server fault: says nothing about whether you're signed in or the thing exists. */
+  get temporary() {
+    return this.status === 0 || this.status >= 500;
+  }
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -12,7 +16,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     init.body = JSON.stringify(body);
     (init.headers as Record<string, string>)["Content-Type"] = "application/json";
   }
-  const res = await fetch(`/api${path}`, init);
+  const res = await fetch(`/api${path}`, init).catch(() => {
+    throw new ApiError(0, navigator.onLine ? "Can't reach ProjectOS. Check your connection and try again." : "You're offline. Try again when you're connected.");
+  });
   if (!res.ok) {
     let msg = res.statusText;
     try {
