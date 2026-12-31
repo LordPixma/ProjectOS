@@ -159,6 +159,10 @@ The web app installs as an app. On iPhone or iPad: Share → Add to Home Screen.
 
 Offline, what's already on screen stays readable, but changes don't save.
 
+### Guests
+
+Invite someone as a **guest** from a board's Invite button or from Workspace settings, choose the boards, and choose whether they can comment or edit items. Guests can't see other boards, docs, dashboards, goals, automations or the member list, and can't change a board's columns, groups or views. Linked items from boards they can't open are left out. The rules are in `src/worker/lib/perms.ts`: `requireWorkspace` refuses guests unless a route asks for `"guest"`, and `requireBoard(…, "manage")` is for changes to the board itself.
+
 ### Push notifications
 
 People turn them on per device, in the Inbox or under Account → Preferences. `notify()` queues one message per person (`push.deliver`), and `src/worker/lib/push.ts` encrypts and signs it with WebCrypto and sends it to each device's push service. Busy services are retried after 1, 10 and 60 minutes; devices that are gone are removed. Reactions stay in the Inbox only. Signing out stops notifications on that device, and changing the password stops them everywhere else.

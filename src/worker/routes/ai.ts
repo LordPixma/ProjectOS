@@ -58,7 +58,7 @@ r.post("/write", async (c) => {
 
 r.post("/generate-items", async (c) => {
   const body = z.object({ boardId: z.string(), groupId: z.string().optional(), prompt: z.string().min(3).max(2000), count: z.number().min(1).max(30).default(8) }).parse(await c.req.json());
-  const board = await requireBoard(c.env, body.boardId, c.get("user").id, "edit");
+  const board = await requireBoard(c.env, body.boardId, c.get("user").id, "manage");
   const columns = await boardColumns(c.env, board.id);
   const editable = columns.filter((x) => ["status", "text", "numbers", "date", "dropdown", "long_text"].includes(x.type));
   const schema = editable.map((x) => `- "${x.title}" (${x.type}${x.type === "status" ? `: one of ${x.settings.labels?.map((l) => `"${l.label}"`).join(", ")}` : x.type === "dropdown" ? `: one of ${x.settings.options?.map((o) => `"${o.label}"`).join(", ")}` : x.type === "date" ? ": YYYY-MM-DD" : ""})`).join("\n");
@@ -144,7 +144,7 @@ export async function aiFillValue(env: Env, ctx: Waiter, actor: Actor, item: Ite
 
 r.post("/fill-column", async (c) => {
   const body = z.object({ boardId: z.string(), columnId: z.string(), itemIds: z.array(z.string()).min(1).max(50), prompt: z.string().min(2).max(1000) }).parse(await c.req.json());
-  const board = await requireBoard(c.env, body.boardId, c.get("user").id, "edit");
+  const board = await requireBoard(c.env, body.boardId, c.get("user").id, "manage");
   const b = await loadBundle(c.env, board, c.get("user").id);
   const users = Object.fromEntries(b.members.map((m) => [m.id, { name: m.name }]));
   let filled = 0;
@@ -287,7 +287,7 @@ r.post("/build-board", async (c) => {
 /** Natural-language → automation draft (client reviews, then saves). */
 r.post("/automation", async (c) => {
   const body = z.object({ boardId: z.string(), prompt: z.string().min(3).max(1000) }).parse(await c.req.json());
-  const board = await requireBoard(c.env, body.boardId, c.get("user").id, "edit");
+  const board = await requireBoard(c.env, body.boardId, c.get("user").id, "manage");
   const b = await loadBundle(c.env, board, c.get("user").id);
   const colDesc = b.columns.map((x) => `${x.id} = "${x.title}" (${x.type}${x.type === "status" ? ` labels: ${x.settings.labels?.map((l) => `${l.id}="${l.label}"`).join(", ")}` : ""})`).join("\n");
   const groupDesc = b.groups.map((g) => `${g.id} = "${g.name}"`).join("\n");

@@ -11,7 +11,7 @@ import { api } from "../../lib/api";
 import type { BoardBundle } from "../../../shared/types";
 
 export function ColumnMenu({ column, close, onSort, onHide }: { column: Column; close: () => void; onSort: (dir: "asc" | "desc") => void; onHide: () => void }) {
-  const { actions, derived, readOnly } = useBoardCtx();
+  const { actions, derived, canManage } = useBoardCtx();
   const [settings, setSettings] = useState(false);
   const cols = derived.columns;
   const idx = cols.findIndex((c) => c.id === column.id);
@@ -26,7 +26,7 @@ export function ColumnMenu({ column, close, onSort, onHide }: { column: Column; 
   if (settings) return <ColumnSettingsModal column={column} onClose={() => { setSettings(false); close(); }} />;
   return (
     <div className="menu w-[230px]">
-      {!readOnly && (
+      {canManage && (
         <>
           <MenuItem icon={<Settings2 size={14} />} onClick={() => setSettings(true)}>Settings</MenuItem>
           <MenuItem icon={<Pencil size={14} />} onClick={async () => { close(); const t = await promptDialog("Rename column", column.title); if (t) actions.updateColumn(column.id, { title: t }); }}>Rename</MenuItem>
@@ -37,7 +37,7 @@ export function ColumnMenu({ column, close, onSort, onHide }: { column: Column; 
       <MenuItem icon={<ArrowUpAZ size={14} />} onClick={() => { onSort("asc"); close(); }}>Sort ascending</MenuItem>
       <MenuItem icon={<ArrowDownAZ size={14} />} onClick={() => { onSort("desc"); close(); }}>Sort descending</MenuItem>
       <MenuItem icon={<EyeOff size={14} />} onClick={() => { onHide(); close(); }}>Hide in this view</MenuItem>
-      {!readOnly && (
+      {canManage && (
         <>
           <MenuItem icon={<ArrowLeft size={14} />} onClick={() => move(-1)}>Move left</MenuItem>
           <MenuItem icon={<ArrowRight size={14} />} onClick={() => move(1)}>Move right</MenuItem>

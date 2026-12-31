@@ -5,9 +5,10 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import {
   ArrowRight, Sparkles, Send, AlertTriangle, Lightbulb, CalendarClock, UserX, LayoutGrid, GanttChart, Users, Activity, Plus,
 } from "lucide-react";
-import { addDays, differenceInCalendarDays, format, parseISO, startOfMonth, addMonths } from "date-fns";
+import { addDays, differenceInCalendarDays, format, parseISO, startOfMonth, startOfYear, addMonths } from "date-fns";
 import type { Column, Item } from "../../shared/types";
 import { useApp } from "../lib/app";
+import { GuestHome } from "./GuestHome";
 import { api } from "../lib/api";
 import { useOnResume } from "../lib/pwa";
 import { toastError } from "../lib/toast";
@@ -35,7 +36,7 @@ interface BoardRollup {
   total: number; done: number; open: number; stuck: number; overdue: number; dueSoon: number; unassigned: number;
   start: string | null; end: string | null; nextMilestone: { itemId: string; name: string; date: string } | null; people: string[]; health: Health;
 }
-interface Portfolio {
+interface PortfolioData {
   today: string;
   boards: BoardRollup[];
   people: { userId: string; open: number; overdue: number }[];
@@ -58,13 +59,13 @@ const pct = (n: number, d: number) => (d ? (n / d) * 100 : 0);
 const fmtPct = (n: number) => `${n >= 99.95 || n === 0 ? n.toFixed(0) : n.toFixed(1)}%`;
 
 /** Health = share of open items that are neither overdue nor stuck. */
-function healthScore(t: Portfolio["totals"]) {
+function healthScore(t: PortfolioData["totals"]) {
   if (!t.open) return t.items ? 100 : 0;
   return pct(t.open - Math.min(t.open, t.overdue + t.stuck), t.open);
 }
 
 /** Cumulative scope/done per week, plus a forecast at the recent pace. */
-function burnup(p: Portfolio) {
+function burnup(p: PortfolioData) {
   const w = p.weekly;
   let scope = p.totals.items;
   let done = p.totals.done;
@@ -97,16 +98,21 @@ function burnup(p: Portfolio) {
 type Tab = "overview" | "roadmap" | "workload" | "activity";
 
 export default function Home() {
+  const { guest } = useApp();
+  return guest ? <GuestHome /> : <Portfolio />;
+}
+
+function Portfolio() {
   const { workspace, tree } = useApp();
   const [params, setParams] = useSearchParams();
-  const [pf, setPf] = useState<Portfolio | null>(null);
+  const [pf, setPf] = useState<PortfolioData | null>(null);
   const [recent, setRecent] = useState<Recent | null>(null);
   const tab = (params.get("tab") as Tab) || "overview";
   const setTab = (t: Tab) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
 
   const load = () => {
     if (!workspace) return;
-    api.get<Portfolio>(`/portfolio?workspace=${workspace.id}`).then(setPf).catch(toastError);
+    api.get<PortfolioData>(`/portfolio?workspace=${workspace.id}`).then(setPf).catch(toastError);
     api.get<Recent>("/recent").then(setRecent).catch(() => setRecent((r) => r ?? { activity: [] }));
   };
   useEffect(() => {
@@ -207,7 +213,7 @@ function Kpi({ title, to, children }: { title: string; to?: string; children: Re
   );
 }
 
-function HealthCard({ pf, score }: { pf: Portfolio; score: number }) {
+function HealthCard({ pf, score }: { pf: PortfolioData; score: number }) {
   const risk = pf.totals.overdue + pf.totals.stuck;
   return (
     <Kpi title="Portfolio health" to="/?tab=roadmap">
@@ -224,7 +230,7 @@ function HealthCard({ pf, score }: { pf: Portfolio; score: number }) {
   );
 }
 
-function ThroughputCard({ pf }: { pf: Portfolio }) {
+function ThroughputCard({ pf }: { pf: PortfolioData }) {
   const series = pf.weekly.map((w) => w.done);
   const thisWeek = series[series.length - 1] ?? 0;
   return (
@@ -240,7 +246,7 @@ function ThroughputCard({ pf }: { pf: Portfolio }) {
   );
 }
 
-function OwnershipCard({ pf }: { pf: Portfolio }) {
+function OwnershipCard({ pf }: { pf: PortfolioData }) {
   const { userById } = useApp();
   const t = pf.totals;
   const share = pct(t.assignedOpen, t.ownedOpen);
@@ -262,7 +268,7 @@ function OwnershipCard({ pf }: { pf: Portfolio }) {
   );
 }
 
-function RiskCard({ pf }: { pf: Portfolio }) {
+function RiskCard({ pf }: { pf: PortfolioData }) {
   const t = pf.totals;
   return (
     <Kpi title="Risk radar" to="/my-work">
@@ -333,7 +339,7 @@ function Sparkline({ values, className }: { values: number[]; className?: string
 
 /* ---------------------------------------------------------------- roadmap */
 
-function Roadmap({ pf, limit }: { pf: Portfolio; limit?: number }) {
+function Roadmap({ pf, limit }: { pf: PortfolioData; limit?: number }) {
   const { userById } = useApp();
   const nav = useNavigate();
   const dated = pf.boards.filter((b) => b.start && b.end).sort((a, b) => a.start!.localeCompare(b.start!));
@@ -349,7 +355,9 @@ function Roadmap({ pf, limit }: { pf: Portfolio; limit?: number }) {
   const span = differenceInCalendarDays(hi, lo);
   const x = (d: Date) => `${(differenceInCalendarDays(d, lo) / span) * 100}%`;
   const months: Date[] = [];
-  for (let m = startOfMonth(lo); m <= hi; m = addMonths(m, 1)) months.push(m);
+  const nMonths = span / 30.4;
+  const step = [1, 2, 3, 6, 12, 24, 60, 120].find((n) => nMonths / n <= 11) ?? 240; // keep the labels apart on long ranges
+  for (let m = step >= 12 ? startOfYear(lo) : startOfMonth(lo); m <= hi; m = addMonths(m, step)) if (m >= lo) months.push(m);
 
   return (
     <section className="panel">
@@ -367,7 +375,7 @@ function Roadmap({ pf, limit }: { pf: Portfolio; limit?: number }) {
               <div className="relative h-8">
                 {months.map((m) => (
                   <span key={m.toISOString()} className="absolute top-0 bottom-0 border-l border-line-soft pl-1.5 pt-2 whitespace-nowrap" style={{ left: x(m < lo ? lo : m) }}>
-                    {format(m, months.length > 8 ? "MMM" : "MMM yyyy")}
+                    {format(m, step >= 12 ? "yyyy" : step > 1 ? "MMM yy" : months.length > 8 ? "MMM" : "MMM yyyy")}
                   </span>
                 ))}
                 <span className="absolute bottom-0 -translate-x-1/2 translate-y-1/2 text-[9px] font-semibold tracking-wide text-accent bg-surface-2 border border-accent/40 px-1 rounded z-10" style={{ left: x(today) }}>TODAY</span>
@@ -440,7 +448,7 @@ function useWidth<T extends HTMLElement>(fallback: number) {
   return [ref, w] as const;
 }
 
-function BurnupCard({ pf }: { pf: Portfolio }) {
+function BurnupCard({ pf }: { pf: PortfolioData }) {
   const { pts, forecast, eta, pace, complete } = useMemo(() => burnup(pf), [pf]);
   const id = useGradId("burn");
   const [box, W] = useWidth<HTMLDivElement>(520);
@@ -507,7 +515,7 @@ function HealthTag({ h }: { h: Health }) {
   return <span className="tag" style={{ ["--tag" as string]: HEALTH[h].color }}>{HEALTH[h].label}</span>;
 }
 
-function DeliveryMatrix({ pf }: { pf: Portfolio }) {
+function DeliveryMatrix({ pf }: { pf: PortfolioData }) {
   const { userById } = useApp();
   const nav = useNavigate();
   const order: Health[] = ["critical", "at_risk", "on_track", "complete", "empty"];
@@ -579,7 +587,7 @@ function DeliveryMatrix({ pf }: { pf: Portfolio }) {
 
 interface Insight { key: string; tone: string; icon: React.ReactNode; title: string; body: string; action?: { label: string; to: string } }
 
-function buildInsights(pf: Portfolio, nameOf: (id: string) => string): Insight[] {
+function buildInsights(pf: PortfolioData, nameOf: (id: string) => string): Insight[] {
   const out: Insight[] = [];
   const risky = [...pf.boards].filter((b) => b.overdue + b.stuck > 0).sort((a, b) => b.overdue + b.stuck - (a.overdue + a.stuck))[0];
   if (risky) {
@@ -606,7 +614,7 @@ function buildInsights(pf: Portfolio, nameOf: (id: string) => string): Insight[]
   return out.slice(0, 4);
 }
 
-function Insights({ pf }: { pf: Portfolio }) {
+function Insights({ pf }: { pf: PortfolioData }) {
   const { userById } = useApp();
   const nav = useNavigate();
   const insights = useMemo(() => buildInsights(pf, (id) => userById(id)?.name ?? "Someone"), [pf, userById]);
@@ -687,7 +695,7 @@ function AskCopilot() {
 
 /* ---------------------------------------------------------------- workload + activity tabs */
 
-function Workload({ pf }: { pf: Portfolio }) {
+function Workload({ pf }: { pf: PortfolioData }) {
   const { userById, members } = useApp();
   const max = Math.max(1, ...pf.people.map((p) => p.open));
   const idle = members.filter((m) => !pf.people.some((p) => p.userId === m.id));

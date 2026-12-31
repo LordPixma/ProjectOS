@@ -63,6 +63,8 @@ export default function BoardPage() {
   const filterCount = view.settings.filters?.length ?? 0;
   const sortCount = view.settings.sort?.length ?? 0;
   const ro = board.readOnly;
+  const manage = board.canManage;
+  const guest = !!b.guest;
 
   const addView = async (type: ViewType) => {
     const def = VIEW_TYPES.find((v) => v.type === type)!;
@@ -84,10 +86,10 @@ export default function BoardPage() {
         {/* Header */}
         <div className="px-4 sm:px-6 pt-4 pb-0 border-b border-line-soft">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <Dropdown trigger={({ toggle, ref }) => <button ref={ref} disabled={ro} onClick={toggle} className="text-2xl w-9 h-9 rounded-md hover:bg-hover">{b.icon ?? "📋"}</button>}>
+            <Dropdown trigger={({ toggle, ref }) => <button ref={ref} disabled={!manage} onClick={toggle} className="text-2xl w-9 h-9 rounded-md hover:bg-hover">{b.icon ?? "📋"}</button>}>
               {(close) => <div className="menu"><EmojiGrid onPick={(e) => { board.actions.updateBoard({ icon: e }); close(); refreshTree(); }} /></div>}
             </Dropdown>
-            <InlineEdit value={b.name} disabled={ro} className="text-xl sm:text-2xl font-semibold tracking-tight truncate min-w-0" inputClassName="text-xl sm:text-2xl font-semibold" onSave={(n) => { board.actions.updateBoard({ name: n }); refreshTree(); }} />
+            <InlineEdit value={b.name} disabled={!manage} className="text-xl sm:text-2xl font-semibold tracking-tight truncate min-w-0" inputClassName="text-xl sm:text-2xl font-semibold" onSave={(n) => { board.actions.updateBoard({ name: n }); refreshTree(); }} />
             {b.kind === "private" && <Lock size={14} className="text-fg-3" />}
             {b.kind === "shareable" && <Share2 size={14} className="text-fg-3" />}
             <button className={cn("icon-btn", isFavorite("board", b.id) && "text-[#ffcb00]")} onClick={() => toggleFavorite("board", b.id)} title="Favorite">
@@ -103,17 +105,17 @@ export default function BoardPage() {
               )}
               <button className="btn-ghost max-md:!px-2" onClick={() => setPanel("ai")} title="AI"><Sparkles size={15} className="text-brand" /> <span className="hidden md:inline">AI</span></button>
               <button className="btn-ghost max-md:!px-2" onClick={() => setPanel("activity")} title="Activity"><Activity size={15} /> <span className="hidden md:inline">Activity</span></button>
-              {!ro && <button className="btn-ghost max-md:!px-2" onClick={() => setPanel("automations")} title="Automate"><Workflow size={15} /> <span className="hidden md:inline">Automate</span></button>}
-              <button className="btn-outline max-md:!px-2" onClick={() => setPanel("settings")} title="Invite"><Users size={15} /> <span className="hidden md:inline">Invite /</span> {board.bundle.members.length}</button>
+              {manage && <button className="btn-ghost max-md:!px-2" onClick={() => setPanel("automations")} title="Automate"><Workflow size={15} /> <span className="hidden md:inline">Automate</span></button>}
+              {!guest && <button className="btn-outline max-md:!px-2" onClick={() => setPanel("settings")} title="Invite"><Users size={15} /> <span className="hidden md:inline">Invite /</span> {board.bundle.members.length}</button>}
               <Dropdown placement="bottom-end" trigger={({ toggle, ref }) => <button ref={ref} onClick={toggle} className="icon-btn"><MoreHorizontal size={18} /></button>}>
                 {(close) => (
                   <div className="menu">
                     <MenuItem icon={<Download size={14} />} onClick={() => { close(); window.open(`/api/boards/${b.id}/export.csv`); }}>Export to CSV / Excel</MenuItem>
-                    {!ro && <MenuItem icon={<Upload size={14} />} onClick={() => { close(); setPanel("import"); }}>Import from CSV</MenuItem>}
-                    <MenuItem icon={<Copy size={14} />} onClick={async () => { close(); const r = await api.post<{ id: string }>(`/boards/${b.id}/duplicate`, { withItems: true }).catch(toastError); if (r) { await refreshTree(); nav(`/boards/${r.id}`); } }}>Duplicate board</MenuItem>
-                    {!ro && <MenuItem icon={<Bookmark size={14} />} onClick={async () => { close(); await api.post(`/boards/${b.id}/duplicate`, { withItems: false, name: `${b.name} template` }).then(async (r) => { await api.patch(`/boards/${(r as { id: string }).id}`, { is_template: 1 }); toast("Saved as template — find it under Create board"); refreshTree(); }).catch(toastError); }}>Save as template</MenuItem>}
-                    {!ro && <MenuItem icon={<Plug size={14} />} onClick={() => { close(); setPanel("settings"); }}>Integrations & webhooks</MenuItem>}
-                    <MenuItem icon={<Archive size={14} />} onClick={() => { close(); nav(`/trash?board=${b.id}`); }}>Archived items</MenuItem>
+                    {manage && <MenuItem icon={<Upload size={14} />} onClick={() => { close(); setPanel("import"); }}>Import from CSV</MenuItem>}
+                    {!guest && <MenuItem icon={<Copy size={14} />} onClick={async () => { close(); const r = await api.post<{ id: string }>(`/boards/${b.id}/duplicate`, { withItems: true }).catch(toastError); if (r) { await refreshTree(); nav(`/boards/${r.id}`); } }}>Duplicate board</MenuItem>}
+                    {manage && <MenuItem icon={<Bookmark size={14} />} onClick={async () => { close(); await api.post(`/boards/${b.id}/duplicate`, { withItems: false, name: `${b.name} template` }).then(async (r) => { await api.patch(`/boards/${(r as { id: string }).id}`, { is_template: 1 }); toast("Saved as template — find it under Create board"); refreshTree(); }).catch(toastError); }}>Save as template</MenuItem>}
+                    {manage && <MenuItem icon={<Plug size={14} />} onClick={() => { close(); setPanel("settings"); }}>Integrations & webhooks</MenuItem>}
+                    {!guest && <MenuItem icon={<Archive size={14} />} onClick={() => { close(); nav(`/trash?board=${b.id}`); }}>Archived items</MenuItem>}
                     {board.bundle!.board.my_role === "owner" && (
                       <>
                         <MenuDivider />
@@ -130,9 +132,9 @@ export default function BoardPage() {
           {/* View tabs */}
           <div className="flex items-center gap-0.5 mt-3 -mb-px overflow-x-auto">
             {views.map((v) => (
-              <ViewTab key={v.id} v={v} active={v.id === view.id} onClick={() => setView(v.id)} onRename={(n) => board.actions.updateView(v.id, { name: n })} onDelete={views.length > 1 && !ro ? () => board.actions.deleteView(v.id) : undefined} />
+              <ViewTab key={v.id} v={v} active={v.id === view.id} onClick={() => setView(v.id)} onRename={manage ? (n) => board.actions.updateView(v.id, { name: n }) : undefined} onDelete={views.length > 1 && manage ? () => board.actions.deleteView(v.id) : undefined} />
             ))}
-            {!ro && (
+            {manage && (
               <Dropdown trigger={({ toggle, ref }) => <button ref={ref} onClick={toggle} className="icon-btn w-7 h-7 ml-1" title="Add view"><Plus size={15} /></button>}>
                 {(close) => (
                   <div className="menu w-[260px]">
@@ -155,10 +157,10 @@ export default function BoardPage() {
           <div className="px-4 sm:px-6 py-2.5 flex items-center gap-1.5 flex-wrap">
             {!ro && (
               <div className="flex">
-                <button className="btn-primary rounded-r-none" onClick={async () => { const it = await board.actions.addItem({ groupId: board.derived!.groups[0]?.id, name: `New ${b.item_noun}`, top: true }); openItem(it.id); }}>
+                <button className={cn("btn-primary", manage && "rounded-r-none")} onClick={async () => { const it = await board.actions.addItem({ groupId: board.derived!.groups[0]?.id, name: `New ${b.item_noun}`, top: true }); openItem(it.id); }}>
                   New {b.item_noun}
                 </button>
-                <Dropdown placement="bottom-end" trigger={({ toggle, ref }) => <button ref={ref} onClick={toggle} className="btn-primary rounded-l-none border-l border-white/30 px-1.5"><ChevronDown size={14} /></button>}>
+                {manage && <Dropdown placement="bottom-end" trigger={({ toggle, ref }) => <button ref={ref} onClick={toggle} className="btn-primary rounded-l-none border-l border-white/30 px-1.5"><ChevronDown size={14} /></button>}>
                   {(close) => (
                     <div className="menu">
                       <MenuItem icon={<Plus size={14} />} onClick={() => { close(); board.actions.addGroup(); }}>New group of {b.item_noun}s</MenuItem>
@@ -166,7 +168,7 @@ export default function BoardPage() {
                       <MenuItem icon={<Upload size={14} />} onClick={() => { close(); setPanel("import"); }}>Import {b.item_noun}s</MenuItem>
                     </div>
                   )}
-                </Dropdown>
+                </Dropdown>}
               </div>
             )}
             <div className="relative">
@@ -244,15 +246,15 @@ export default function BoardPage() {
   );
 }
 
-function ViewTab({ v, active, onClick, onRename, onDelete }: { v: View; active: boolean; onClick: () => void; onRename: (n: string) => void; onDelete?: () => void }) {
+function ViewTab({ v, active, onClick, onRename, onDelete }: { v: View; active: boolean; onClick: () => void; onRename?: (n: string) => void; onDelete?: () => void }) {
   const def = VIEW_TYPES.find((t) => t.type === v.type);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   return (
     <>
       <button
         onClick={onClick}
-        onContextMenu={(e) => { e.preventDefault(); setMenu(e.currentTarget); }}
-        onDoubleClick={async () => { const n = await promptDialog("Rename view", v.name); if (n) onRename(n); }}
+        onContextMenu={(e) => { if (!onRename) return; e.preventDefault(); setMenu(e.currentTarget); }}
+        onDoubleClick={async () => { if (!onRename) return; const n = await promptDialog("Rename view", v.name); if (n) onRename(n); }}
         className={cn("flex items-center gap-1.5 px-3 h-9 text-sm border-b-2 whitespace-nowrap", active ? "border-primary text-fg font-medium" : "border-transparent text-fg-2 hover:text-fg hover:bg-hover rounded-t-md")}
       >
         <Icon name={def?.icon ?? "Table2"} size={14} />
@@ -261,7 +263,7 @@ function ViewTab({ v, active, onClick, onRename, onDelete }: { v: View; active: 
       </button>
       <Popover anchor={menu} open={!!menu} onClose={() => setMenu(null)}>
         <div className="menu">
-          <MenuItem icon={<Pencil size={14} />} onClick={async () => { setMenu(null); const n = await promptDialog("Rename view", v.name); if (n) onRename(n); }}>Rename</MenuItem>
+          <MenuItem icon={<Pencil size={14} />} onClick={async () => { setMenu(null); const n = await promptDialog("Rename view", v.name); if (n) onRename?.(n); }}>Rename</MenuItem>
           {onDelete && <MenuItem danger icon={<Trash2 size={14} />} onClick={() => { setMenu(null); onDelete(); }}>Delete view</MenuItem>}
         </div>
       </Popover>
@@ -270,7 +272,8 @@ function ViewTab({ v, active, onClick, onRename, onDelete }: { v: View; active: 
 }
 
 function BoardInfo() {
-  const { bundle, actions, readOnly } = useBoardRequired();
+  const { bundle, actions, canManage } = useBoardRequired();
+  const readOnly = !canManage;
   const [desc, setDesc] = useState(bundle.board.description ?? "");
   return (
     <Dropdown width={420} trigger={({ toggle, ref }) => <button ref={ref} onClick={toggle} className="icon-btn" title="Board info"><Info size={16} /></button>}>
@@ -280,7 +283,7 @@ function BoardInfo() {
           <textarea disabled={readOnly} rows={4} className="input" placeholder="What is this board for?" value={desc} onChange={(e) => setDesc(e.target.value)} onBlur={() => desc !== (bundle.board.description ?? "") && actions.updateBoard({ description: desc })} />
           <div className="grid grid-cols-2 gap-2 mt-3 text-xs text-fg-2">
             <div>Type: <b className="text-fg">{bundle.board.kind === "public" ? <><Globe size={11} className="inline" /> Main</> : bundle.board.kind}</b></div>
-            <div>Your role: <b className="text-fg">{bundle.board.my_role}</b></div>
+            <div>Your role: <b className="text-fg">{bundle.board.guest ? `guest (${bundle.board.my_role === "viewer" ? "can comment" : "can edit items"})` : bundle.board.my_role}</b></div>
             <div>Created: <b className="text-fg">{new Date(bundle.board.created_at).toLocaleDateString()}</b></div>
             <div>Items: <b className="text-fg">{bundle.items.length}</b></div>
           </div>

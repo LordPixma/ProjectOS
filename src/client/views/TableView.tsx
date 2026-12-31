@@ -121,7 +121,7 @@ interface GroupProps {
 
 function GroupSection(p: GroupProps) {
   const { group: g, items, columns, template } = p;
-  const { actions, readOnly, bundle, derived } = useBoardCtx();
+  const { actions, readOnly, canManage, bundle, derived } = useBoardCtx();
   const collapsed = !!g.collapsed;
   const allSel = items.length > 0 && items.every((i) => p.selected.has(i.id));
   const [colorAnchor, setColorAnchor] = useState<HTMLElement | null>(null);
@@ -144,7 +144,7 @@ function GroupSection(p: GroupProps) {
     <div className="mt-6">
       {/* Group title */}
       <div className="flex items-center gap-1 mb-1 sticky left-6 w-fit group/gh">
-        {!readOnly && (
+        {canManage && (
           <Dropdown trigger={({ toggle, ref }) => <button ref={ref} onClick={toggle} className="icon-btn w-6 h-6 opacity-0 group-hover/gh:opacity-100"><MoreHorizontal size={15} /></button>}>
             {(close) => (
               <div className="menu">
@@ -163,7 +163,7 @@ function GroupSection(p: GroupProps) {
         )}
         <button className="flex" onClick={() => actions.updateGroup(g.id, { collapsed: 1 })}><ChevronDown size={18} style={{ color: g.color }} /></button>
         <span id={`g-${g.id}`}>
-          <InlineEdit value={g.name} disabled={readOnly} onSave={(n) => actions.updateGroup(g.id, { name: n })} className="font-semibold text-[17px]" inputClassName="font-semibold text-[17px]" />
+          <InlineEdit value={g.name} disabled={!canManage} onSave={(n) => actions.updateGroup(g.id, { name: n })} className="font-semibold text-[17px]" inputClassName="font-semibold text-[17px]" />
         </span>
         <style>{`#g-${g.id} span{color:${g.color}}`}</style>
         <span className="text-fg-3 text-sm ml-2 opacity-0 group-hover/gh:opacity-100">{items.length} {bundle.board.item_noun}s</span>
@@ -184,7 +184,7 @@ function GroupSection(p: GroupProps) {
           </div>
           {columns.map((c) => <HeaderCell key={c.id} column={c} onSort={p.onSort} onHide={p.onHide} />)}
           <div className="cell border-t border-r-0">
-            {!readOnly && (
+            {canManage && (
               <Dropdown placement="bottom-end" trigger={({ toggle, ref }) => <button ref={ref} onClick={toggle} className="icon-btn w-7 h-7" title="Add column"><Plus size={16} /></button>}>
                 {(close) => <AddColumnMenu close={close} />}
               </Dropdown>
@@ -221,7 +221,7 @@ function GroupSection(p: GroupProps) {
 }
 
 function HeaderCell({ column, onSort, onHide }: { column: Column; onSort: (colId: string, dir: "asc" | "desc") => void; onHide: (colId: string) => void }) {
-  const { actions, readOnly } = useBoardCtx();
+  const { actions, canManage } = useBoardCtx();
   const startW = useRef(0);
   const startX = useRef(0);
   const [w, setW] = useState<number | null>(null);
@@ -253,7 +253,7 @@ function HeaderCell({ column, onSort, onHide }: { column: Column; onSort: (colId
       )}>
         {(close) => <ColumnMenu column={column} close={close} onSort={(d) => onSort(column.id, d)} onHide={() => onHide(column.id)} />}
       </Dropdown>
-      {!readOnly && <div className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/40" onMouseDown={onResize} />}
+      {canManage && <div className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/40" onMouseDown={onResize} />}
     </div>
   );
 }

@@ -74,7 +74,7 @@ function useCollapsed(viewId: string) {
 }
 
 export default function KanbanView({ view, items, openItem, updateSettings }: ViewProps) {
-  const { bundle, derived, actions, readOnly } = useBoardCtx();
+  const { bundle, derived, actions, readOnly, canManage } = useBoardCtx();
   const env = useCellEnv();
   const { columns, groups } = derived;
   const statusCols = columns.filter((c) => c.type === "status");
@@ -227,7 +227,7 @@ export default function KanbanView({ view, items, openItem, updateSettings }: Vi
 
   if (!groups.length)
     return (
-      <EmptyState icon="🗂️" title="No groups yet" action={!readOnly && <button className="btn-primary" onClick={() => void actions.addGroup("New group").catch(noop)}><Plus size={15} /> Add a group</button>}>
+      <EmptyState icon="🗂️" title="No groups yet" action={canManage && <button className="btn-primary" onClick={() => void actions.addGroup("New group").catch(noop)}><Plus size={15} /> Add a group</button>}>
         Kanban lanes are built from your board's groups or a status column. Add a group to get started.
       </EmptyState>
     );
@@ -263,7 +263,7 @@ export default function KanbanView({ view, items, openItem, updateSettings }: Vi
                 <span className="flex-1">Board groups</span>
                 {mode === "group" && <Check size={14} className="text-primary" />}
               </button>
-              {!statusCols.length && !readOnly && (
+              {!statusCols.length && canManage && (
                 <>
                   <MenuDivider />
                   <button

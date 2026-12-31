@@ -174,13 +174,13 @@ function Drawer({ children, onClose }: { children: React.ReactNode; onClose: () 
 
 // ---------------- Updates ----------------
 function UpdatesTab({ item, updates, setUpdates }: { item: Item; updates: Update[] | null; setUpdates: React.Dispatch<React.SetStateAction<Update[] | null>> }) {
-  const { readOnly } = useBoardCtx();
+  const { canComment } = useBoardCtx();
   if (!updates) return <div className="p-10 flex justify-center"><Spinner /></div>;
   const roots = updates.filter((u) => !u.parent_id).sort((a, b) => b.pinned - a.pinned || b.created_at - a.created_at);
   const add = (u: Update) => setUpdates((x) => (x ? (x.some((y) => y.id === u.id) ? x.map((y) => (y.id === u.id ? u : y)) : [...x, u]) : [u]));
   return (
     <div className="p-6 space-y-4 bg-bg min-h-full">
-      {!readOnly && <Composer itemId={item.id} onPosted={add} />}
+      {canComment && <Composer itemId={item.id} onPosted={add} />}
       {roots.length === 0 && (
         <EmptyState icon={<MessageSquare size={32} />} title="No updates yet">
           Share progress, mention teammates with @, and attach files. Everyone on the board sees it live.
@@ -324,7 +324,7 @@ function Composer({ itemId, parentId, onPosted, compact, autoFocus }: { itemId: 
 
 function UpdateCard({ update: u, replies, itemId, onChange, onDelete }: { update: Update; replies: Update[]; itemId: string; onChange: (u: Update) => void; onDelete: (id: string) => void }) {
   const { me, userById } = useApp();
-  const { derived, readOnly } = useBoardCtx();
+  const { derived, readOnly, canComment } = useBoardCtx();
   const author = userById(u.user_id) ?? derived.users[u.user_id];
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(u.body);
@@ -387,7 +387,7 @@ function UpdateCard({ update: u, replies, itemId, onChange, onDelete }: { update
             </div>
           )}
         </Dropdown>
-        {!readOnly && <button className="btn-ghost btn-sm" onClick={() => setReplying((r) => !r)}><Reply size={14} /> Reply</button>}
+        {canComment && <button className="btn-ghost btn-sm" onClick={() => setReplying((r) => !r)}><Reply size={14} /> Reply</button>}
       </div>
       {(replies.length > 0 || replying) && (
         <div className="border-t border-line-soft bg-surface-2 px-4 py-3 space-y-3 rounded-b-xl">

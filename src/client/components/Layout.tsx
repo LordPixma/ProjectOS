@@ -127,7 +127,7 @@ function useCrumbs() {
 }
 
 function TopBar({ menuButton, onMenu, onSearch, onCreateBoard, onInstall }: { menuButton: boolean; onMenu: () => void; onSearch: () => void; onCreateBoard: (ai: boolean) => void; onInstall?: () => void }) {
-  const { me, workspace, unread, live, logout, refreshTree, tree } = useApp();
+  const { me, workspace, unread, live, logout, refreshTree, tree, guest } = useApp();
   const updateMe = useUpdateMe();
   const nav = useNavigate();
   const crumbs = useCrumbs();
@@ -167,7 +167,7 @@ function TopBar({ menuButton, onMenu, onSearch, onCreateBoard, onInstall }: { me
 
       <button onClick={onSearch} className="hidden md:flex items-center gap-2.5 h-9 flex-1 max-w-[440px] mx-auto px-3 rounded-xl border border-line bg-surface-2/70 text-fg-3 text-[13px] hover:border-primary/40 transition-colors">
         <Search size={15} />
-        <span className="flex-1 text-left truncate">Search boards, items, or ask AI…</span>
+        <span className="flex-1 text-left truncate">{guest ? "Search boards and items…" : "Search boards, items, or ask AI…"}</span>
         <span className="kbd">⌘K</span>
       </button>
 
@@ -180,7 +180,7 @@ function TopBar({ menuButton, onMenu, onSearch, onCreateBoard, onInstall }: { me
           <Bell size={17} />
           {unread > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-accent shadow-[0_0_8px_var(--accent)]" />}
         </Link>
-        <Dropdown
+        {!guest && <Dropdown
           placement="bottom-end"
           trigger={({ toggle, ref }) => (
             <button ref={ref} onClick={toggle} className="btn-primary h-9 px-2.5 sm:px-3.5" aria-label="Create"><Plus size={16} /> <span className="hidden sm:inline">New board</span></button>
@@ -194,7 +194,7 @@ function TopBar({ menuButton, onMenu, onSearch, onCreateBoard, onInstall }: { me
               <MenuItem icon={<LayoutDashboard size={14} />} onClick={() => { close(); newDashboard(); }}>New dashboard</MenuItem>
             </div>
           )}
-        </Dropdown>
+        </Dropdown>}
         <Dropdown
           placement="bottom-end"
           trigger={({ toggle, ref }) => (
@@ -210,8 +210,8 @@ function TopBar({ menuButton, onMenu, onSearch, onCreateBoard, onInstall }: { me
           {(close) => (
             <div className="menu w-[220px]">
               <MenuItem icon={<UserIcon size={14} />} onClick={() => { close(); nav("/account"); }}>My profile</MenuItem>
-              <MenuItem icon={<Settings size={14} />} onClick={() => { close(); nav("/workspace"); }}>Workspace & members</MenuItem>
-              <MenuItem icon={<Trash2 size={14} />} onClick={() => { close(); nav("/trash"); }}>Archive & trash</MenuItem>
+              <MenuItem icon={<Settings size={14} />} onClick={() => { close(); nav("/workspace"); }}>{guest ? "Workspace" : "Workspace & members"}</MenuItem>
+              {!guest && <MenuItem icon={<Trash2 size={14} />} onClick={() => { close(); nav("/trash"); }}>Archive & trash</MenuItem>}
               {onInstall && <MenuItem icon={<Download size={14} />} onClick={() => { close(); onInstall(); }}>Install app</MenuItem>}
               <MenuDivider />
               <MenuLabel>Theme</MenuLabel>
@@ -256,7 +256,7 @@ function TabBar({ onBoards }: { onBoards: () => void }) {
 /* ------------------------------------------------------------------ sidebar */
 
 function Sidebar({ onCollapse, collapseIcon, onCreateBoard }: { onCollapse: () => void; collapseIcon: React.ReactNode; onCreateBoard: (folderId?: string | null) => void }) {
-  const { workspace, tree, unread, refreshTree, isFavorite } = useApp();
+  const { workspace, tree, guest, unread, refreshTree, isFavorite } = useApp();
   const nav = useNavigate();
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem("dw:folders") ?? "{}"));
   const toggleFolder = (id: string) => {
@@ -314,9 +314,13 @@ function Sidebar({ onCollapse, collapseIcon, onCreateBoard }: { onCollapse: () =
         <SideLink to="/" icon={<LayoutDashboard size={17} />} end>Dashboard</SideLink>
         <SideLink to="/my-work" icon={<ListChecks size={17} />}>My work</SideLink>
         <SideLink to="/inbox" icon={<Inbox size={17} />} badge={unread}>Inbox</SideLink>
-        <SideLink to="/goals" icon={<Target size={17} />}>Goals</SideLink>
-        <SideLink to="/trash" icon={<Trash2 size={17} />}>Archive</SideLink>
-        <SideLink to="/workspace" icon={<Settings size={17} />}>Settings</SideLink>
+        {!guest && (
+          <>
+            <SideLink to="/goals" icon={<Target size={17} />}>Goals</SideLink>
+            <SideLink to="/trash" icon={<Trash2 size={17} />}>Archive</SideLink>
+            <SideLink to="/workspace" icon={<Settings size={17} />}>Settings</SideLink>
+          </>
+        )}
       </nav>
 
       <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 mt-4">
@@ -330,8 +334,8 @@ function Sidebar({ onCollapse, collapseIcon, onCreateBoard }: { onCollapse: () =
         )}
 
         <div className="flex items-center justify-between pr-1">
-          <SectionLabel>Boards & docs</SectionLabel>
-          <Dropdown
+          <SectionLabel>{guest ? "Shared with you" : "Boards & docs"}</SectionLabel>
+          {!guest && <Dropdown
             placement="bottom-end"
             trigger={({ toggle, ref }) => (
               <button ref={ref} onClick={toggle} className="icon-btn w-6 h-6 -mt-1" title="Add">
@@ -348,7 +352,7 @@ function Sidebar({ onCollapse, collapseIcon, onCreateBoard }: { onCollapse: () =
                 <MenuItem icon={<FolderPlus size={14} />} onClick={() => { close(); newFolder(); }}>New folder</MenuItem>
               </div>
             )}
-          </Dropdown>
+          </Dropdown>}
         </div>
         {rootFolders.map((f) => (
           <div key={f.id}>
@@ -356,13 +360,13 @@ function Sidebar({ onCollapse, collapseIcon, onCreateBoard }: { onCollapse: () =
               {openFolders[f.id] ? <ChevronDown size={13} className="text-fg-3" /> : <ChevronRight size={13} className="text-fg-3" />}
               <Folder size={15} style={{ color: f.color ?? undefined }} />
               <span className="flex-1 truncate">{f.name}</span>
-              <FolderMenu folderId={f.id} name={f.name} onCreateBoard={() => onCreateBoard(f.id)} onNewDoc={() => newDoc(f.id)} />
+              {!guest && <FolderMenu folderId={f.id} name={f.name} onCreateBoard={() => onCreateBoard(f.id)} onNewDoc={() => newDoc(f.id)} />}
             </div>
             {openFolders[f.id] && <div className="pl-4">{entries(f.id).map((e) => <TreeEntry key={e.id} e={e} />)}</div>}
           </div>
         ))}
         {entries(null).map((e) => <TreeEntry key={e.kind + e.id} e={e} />)}
-        {tree && !tree.boards.length && !tree.docs.length && (
+        {tree && !guest && !tree.boards.length && !tree.docs.length && (
           <button className="w-full mt-2 text-left text-[13px] text-fg-2 p-3 rounded-xl border border-dashed border-line hover:bg-hover" onClick={() => onCreateBoard(null)}>
             ✨ Create your first board
           </button>
@@ -370,7 +374,7 @@ function Sidebar({ onCollapse, collapseIcon, onCreateBoard }: { onCollapse: () =
       </div>
 
       <div className="p-3 grid gap-2.5 border-t border-line-soft">
-        <CopilotCard />
+        {!guest && <CopilotCard />}
         <WorkspaceSwitcher />
       </div>
     </aside>

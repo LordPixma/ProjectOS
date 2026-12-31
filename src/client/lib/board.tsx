@@ -122,6 +122,10 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
   const snapshot = () => bundle;
   const restore = (s: BoardBundle | null) => () => s && setBundle(s);
 
+  const readOnly = !!opts.publicToken || bundle?.board.my_role === "viewer";
+  /** may change the board itself: columns, groups, views, automations. Guests may only change items. */
+  const canManage = !readOnly && !bundle?.board.guest;
+
   const actions = {
     reload: load,
     setValue: (itemId: string, columnId: string, value: unknown) => {
@@ -161,6 +165,7 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
     addGroup: (name = "New group", top = true) => run(api.post<Group>(`/boards/${boardId}/groups`, { name, top })).then((group) => apply({ t: "group.upsert", group })),
     updateGroup: (groupId: string, p: Partial<Pick<Group, "name" | "color" | "position" | "collapsed">>) => {
       patch((b) => ({ ...b, groups: b.groups.map((g) => (g.id === groupId ? { ...g, ...p } : g)) }));
+      if (!canManage && Object.keys(p).every((k) => k === "collapsed")) return Promise.resolve(); // just for you
       return run(api.patch(`/boards/${boardId}/groups/${groupId}`, p));
     },
     deleteGroup: (groupId: string) => run(api.del(`/boards/${boardId}/groups/${groupId}`)).then(() => apply({ t: "group.delete", id: groupId })),
@@ -185,6 +190,7 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
       }),
     updateView: (viewId: string, p: { name?: string; settings?: ViewSettings; position?: number }) => {
       patch((b) => ({ ...b, views: b.views.map((v) => (v.id === viewId ? { ...v, name: p.name ?? v.name, settings: p.settings ? { ...v.settings, ...p.settings } : v.settings } : v)) }));
+      if (!canManage && p.settings) return Promise.resolve(); // filter and sort for yourself, without changing everyone's view
       return run(api.patch<View>(`/boards/${boardId}/views/${viewId}`, p));
     },
     deleteView: (viewId: string) => run(api.del(`/boards/${boardId}/views/${viewId}`)).then(() => apply({ t: "view.delete", id: viewId })),
@@ -211,7 +217,7 @@ export function useBoard(boardId: string | undefined, opts: { publicToken?: stri
     return { users, ctx, groups, columns, items, topItems, subitemsOf, views };
   }, [bundle]);
 
-  return { boardId, bundle, error, derived, actions, presence: room.presence, connected: room.connected, send: room.send, readOnly: !!opts.publicToken || bundle?.board.my_role === "viewer" };
+  return { boardId, bundle, error, derived, actions, presence: room.presence, connected: room.connected, send: room.send, readOnly, canManage, canComment: !opts.publicToken };
 }
 
 /** Filter + sort items for a view (shared by every view type). */

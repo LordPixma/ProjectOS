@@ -71,6 +71,8 @@ export interface Board extends BoardSummary {
   created_at: number;
   archived_at?: number | null;
   my_role?: BoardRole;
+  /** you are a guest here: no changes to columns, groups, views or automations */
+  guest?: boolean;
 }
 
 export interface BoardSettings {

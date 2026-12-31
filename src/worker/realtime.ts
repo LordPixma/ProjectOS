@@ -73,6 +73,11 @@ export class RealtimeRoom extends DurableObject<Env> {
     return this.send(event);
   }
 
+  /** RPC: close someone's connections after their access changed. They reconnect only if they still have access. */
+  async drop(userId: string) {
+    for (const ws of this.ctx.getWebSockets(userId)) ws.close(1000, "access changed");
+  }
+
   /** RPC: who is here right now. */
   async presence(): Promise<PresenceEntry[]> {
     return this.presenceList();
@@ -106,6 +111,10 @@ export class RealtimeRoom extends DurableObject<Env> {
     }
     return n;
   }
+}
+
+export async function dropLive(env: Env, rooms: string[], userId: string) {
+  await Promise.all(rooms.map((room) => env.ROOMS.get(env.ROOMS.idFromName(room)).drop(userId).catch(() => undefined)));
 }
 
 /** Fire-and-forget publish helper used by API routes and background jobs. */

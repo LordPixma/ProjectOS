@@ -20,7 +20,7 @@ const NEW_COLUMN_TYPES: ColumnType[] = ["text", "long_text", "email", "phone", "
 
 export default function FormView({ view, updateSettings }: ViewProps) {
   const b = useBoardCtx();
-  const readOnly = b.readOnly;
+  const readOnly = !b.canManage;
   const columns = useMemo(() => b.derived.columns.filter((c) => !c.is_subitem), [b.derived.columns]);
   const eligible = useMemo(() => columns.filter((c) => FORM_FIELD_TYPES.includes(c.type)), [columns]);
   const groups = b.derived.groups;

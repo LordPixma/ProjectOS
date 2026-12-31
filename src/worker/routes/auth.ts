@@ -8,6 +8,7 @@ import { HTTPException } from "hono/http-exception";
 import { track } from "../lib/events";
 import { sendEmail } from "../lib/notify";
 import { connections, revokeAllGrants } from "../oauth";
+import { joinWorkspace } from "../lib/perms";
 import { pushTo, vapidPublicKey, type Subscription } from "../lib/push";
 
 const r = new Hono<AppEnv>();
@@ -216,12 +217,11 @@ r.get("/avatar/:userId", async (c) => {
 
 // ---- Invites ----
 export async function acceptInvite(env: AppEnv["Bindings"], token: string, userId: string) {
-  const inv = await first<{ workspace_id: string; role: string; expires_at: number; email: string | null }>(env.DB, "SELECT * FROM invites WHERE token = ?", token);
-  if (!inv || inv.expires_at < now()) badRequest("Invite expired or invalid");
-  await env.DB.batch([
-    env.DB.prepare("INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)").bind(inv.workspace_id, userId, inv.role, now()),
-    env.DB.prepare("UPDATE invites SET accepted_by = ? WHERE token = ?").bind(userId, token),
-  ]);
+  const inv = await first<{ workspace_id: string; role: string; expires_at: number; email: string | null; boards: string | null; accepted_by: string | null }>(env.DB, "SELECT * FROM invites WHERE token = ?", token);
+  // an invitation sent to one person works for one person
+  if (!inv || inv.expires_at < now() || (inv.email && inv.accepted_by && inv.accepted_by !== userId)) badRequest("Invite expired or invalid");
+  await joinWorkspace(env, inv.workspace_id, userId, inv.role, parseJSON(inv.boards, []));
+  await run(env.DB, "UPDATE invites SET accepted_by = ? WHERE token = ?", userId, token);
   return inv.workspace_id;
 }
 

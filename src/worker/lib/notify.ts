@@ -1,7 +1,8 @@
 import type { Env } from "../env";
 import type { Notification } from "../../shared/types";
 import { newId } from "../../shared/columns";
-import { all, now, parseJSON, qs } from "./db";
+import { all, first, now, parseJSON, qs, toBoard } from "./db";
+import { boardRole } from "./perms";
 import { publish } from "../realtime";
 import { queuePush } from "./push";
 
@@ -18,7 +19,8 @@ export interface NotifyInput {
 }
 
 export async function notify(env: Env, n: NotifyInput) {
-  const targets = [...new Set(n.userIds)].filter((u) => u && u !== n.actorId);
+  let targets = [...new Set(n.userIds)].filter((u) => u && u !== n.actorId);
+  if (n.boardId && targets.length) targets = await canOpen(env, n.boardId, targets);
   if (!targets.length) return [];
   const t = now();
   const rows: Notification[] = targets.map((uid) => ({
@@ -45,6 +47,14 @@ export async function notify(env: Env, n: NotifyInput) {
   await queuePush(env, rows).catch((err) => console.warn("push not queued", String(err)));
   if (n.email) await emailUsers(env, targets, `${env.APP_NAME}: ${n.text.slice(0, 80)}`, n.text, n.boardId && n.itemId ? `/boards/${n.boardId}?item=${n.itemId}` : "/inbox");
   return rows;
+}
+
+/** Keeps a board's item names and comments from people who can't open it, such as guests named in a comment. */
+async function canOpen(env: Env, boardId: string, userIds: string[]) {
+  const row = await first(env.DB, "SELECT * FROM boards WHERE id = ?", boardId);
+  if (!row) return [];
+  const roles = await Promise.all(userIds.map((u) => boardRole(env, toBoard(row), u)));
+  return userIds.filter((_, i) => roles[i]);
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

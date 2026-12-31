@@ -1779,7 +1779,7 @@ export default function AutomationsPanel({ onClose }: { onClose: () => void }) {
   const ctx = useCtx();
   const baseEnv = useCellEnv();
   const env = useMemo<CellEnv>(() => ({ ...baseEnv, updateColumnSettings: undefined, readOnly: false }), [baseEnv]);
-  const readOnly = b.readOnly;
+  const readOnly = !b.canManage;
   const [tab, setTab] = useState<TabId>("board");
   const [list, setList] = useState<Automation[] | null>(null);
   const [runs, setRuns] = useState<Run[] | null>(null);

@@ -31,6 +31,8 @@ interface AppCtx {
   workspace: Workspace | null;
   setWorkspaceId: (id: string) => void;
   tree: Tree | null;
+  /** a guest in this workspace: sees only the boards shared with them */
+  guest: boolean;
   members: Member[];
   teams: Team[];
   unread: number;
@@ -189,6 +191,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     workspace,
     setWorkspaceId: setWsId,
     tree,
+    guest: workspace?.role === "guest",
     members,
     teams,
     unread,

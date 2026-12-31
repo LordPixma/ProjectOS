@@ -1,8 +1,9 @@
 // Workspace administration: general, members & invites, teams, usage.
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { Copy, Trash2, Mail, Users, Plus, BarChart3, HardDrive, LayoutGrid, Workflow, FileText, MessageSquare, ListChecks } from "lucide-react";
+import { Copy, Trash2, Mail, Users, Plus, BarChart3, HardDrive, LayoutGrid, Workflow, FileText, MessageSquare, ListChecks, X } from "lucide-react";
 import type { Member, Team } from "../../shared/types";
+import { GuestFields, type GuestAccess } from "../components/GuestFields";
 import { useApp } from "../lib/app";
 import { api } from "../lib/api";
 import { toast, toastError } from "../lib/toast";
@@ -12,13 +13,13 @@ import { Avatar, ColorGrid, Dropdown, EmojiGrid, Modal, Spinner, Tabs, confirmDi
 type Tab = "general" | "members" | "teams" | "usage";
 
 export default function WorkspaceSettings() {
-  const { workspace, tree } = useApp();
+  const { workspace, tree, guest } = useApp();
   const admin = tree?.role === "owner" || tree?.role === "admin";
-  const [tab, setTab] = useState<Tab>("members");
+  const [tab, setTab] = useState<Tab>(guest ? "general" : "members");
   if (!workspace) return <div className="h-full flex items-center justify-center"><Spinner /></div>;
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-[960px] mx-auto px-8 py-8">
+      <div className="max-w-[960px] mx-auto px-4 sm:px-8 py-8">
         <div className="flex items-center gap-3 mb-6">
           <div className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl text-white" style={{ background: workspace.color }}>{workspace.icon || workspace.name[0]}</div>
           <div>
@@ -26,7 +27,7 @@ export default function WorkspaceSettings() {
             <div className="text-sm text-fg-3">Your role: <span className="capitalize">{tree?.role}</span></div>
           </div>
         </div>
-        <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[{ id: "members", label: "Members" }, { id: "teams", label: "Teams" }, { id: "general", label: "General" }, ...(admin ? [{ id: "usage" as Tab, label: "Usage" }] : [])]} />
+        <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[...(guest ? [] : [{ id: "members" as Tab, label: "Members" }, { id: "teams" as Tab, label: "Teams" }]), { id: "general", label: "General" }, ...(admin ? [{ id: "usage" as Tab, label: "Usage" }] : [])]} />
         {tab === "general" && <General admin={admin} />}
         {tab === "members" && <MembersTab admin={admin} />}
         {tab === "teams" && <TeamsTab admin={admin} />}
@@ -93,7 +94,9 @@ function General({ admin }: { admin: boolean }) {
 
 function MembersTab({ admin }: { admin: boolean }) {
   const { workspace, me, refreshMembers } = useApp();
-  const [data, setData] = useState<{ members: Member[]; invites: { token: string; email: string | null; role: string; created_at: number; expires_at: number }[] } | null>(null);
+  const { tree } = useApp();
+  const [data, setData] = useState<{ members: Member[]; guestBoards: GuestBoard[]; invites: { token: string; email: string | null; role: string; boards: string | null; created_at: number; expires_at: number }[] } | null>(null);
+  const [guestAccess, setGuestAccess] = useState<GuestAccess>({ boardIds: [], access: "viewer" });
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("member");
   const [q, setQ] = useState("");
@@ -103,7 +106,7 @@ function MembersTab({ admin }: { admin: boolean }) {
 
   const invite = async () => {
     try {
-      const r = await api.post<{ added?: boolean; link: string; emailed?: boolean }>(`/workspaces/${workspace!.id}/invites`, { email: email || undefined, role });
+      const r = await api.post<{ added?: boolean; link: string; emailed?: boolean }>(`/workspaces/${workspace!.id}/invites`, { email: email || undefined, role, ...(role === "guest" ? guestAccess : {}) });
       if (r.added) toast(`${email} added`, { icon: "✅" });
       else {
         setLink(r.link);
@@ -118,25 +121,27 @@ function MembersTab({ admin }: { admin: boolean }) {
   };
 
   if (!data) return <Spinner />;
-  const members = data.members.filter((m) => !q || m.name.toLowerCase().includes(q.toLowerCase()) || m.email.toLowerCase().includes(q.toLowerCase()));
+  const guests = data.members.filter((m) => m.role === "guest");
+  const members = data.members.filter((m) => m.role !== "guest" || !admin).filter((m) => !q || m.name.toLowerCase().includes(q.toLowerCase()) || m.email.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="space-y-6">
       {admin && (
         <div className="card p-4">
           <div className="font-medium mb-2">Invite members</div>
-          <div className="flex gap-2">
-            <div className="relative flex-1"><Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" /><input className="input pl-9" placeholder="Email (leave empty to create a shareable link)" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === "Enter" && invite()} /></div>
+          <div className="flex flex-wrap gap-2">
+            <div className="relative flex-1 min-w-[200px]"><Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" /><input className="input pl-9" placeholder="Email (leave empty to create a shareable link)" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === "Enter" && invite()} /></div>
             <select className="input w-[120px]" value={role} onChange={(e) => setRole(e.target.value)}>
               <option value="member">Member</option><option value="admin">Admin</option><option value="viewer">Viewer</option><option value="guest">Guest</option>
             </select>
-            <button className="btn-primary" onClick={invite}>Invite</button>
+            <button className="btn-primary" disabled={role === "guest" && !guestAccess.boardIds.length} onClick={invite}>Invite</button>
           </div>
+          {role === "guest" && <GuestFields value={guestAccess} onChange={setGuestAccess} />}
           {link && <div className="mt-2 flex items-center gap-2 text-sm bg-surface-2 rounded-lg px-3 py-2"><code className="truncate flex-1">{link}</code><button className="btn-ghost btn-sm" onClick={() => { navigator.clipboard.writeText(link); toast("Copied"); }}><Copy size={13} /> Copy</button></div>}
         </div>
       )}
       <div>
         <div className="flex items-center gap-3 mb-2">
-          <div className="font-medium flex-1">Members ({data.members.length})</div>
+          <div className="font-medium flex-1">Members ({data.members.length - (admin ? guests.length : 0)})</div>
           <input className="input w-[220px] h-8" placeholder="Search members" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="card divide-y divide-line-soft">
@@ -159,6 +164,15 @@ function MembersTab({ admin }: { admin: boolean }) {
           ))}
         </div>
       </div>
+      {admin && guests.length > 0 && (
+        <div>
+          <div className="font-medium">Guests ({guests.length})</div>
+          <p className="text-xs text-fg-3 mb-2">Guests only see the boards listed here, and the people on them.</p>
+          <div className="card divide-y divide-line-soft">
+            {guests.map((g) => <GuestRow key={g.id} guest={g} boards={data.guestBoards.filter((b) => b.user_id === g.id)} all={tree?.boards ?? []} onChange={() => { load(); refreshMembers(); }} />)}
+          </div>
+        </div>
+      )}
       {admin && data.invites.length > 0 && (
         <div>
           <div className="font-medium mb-2">Pending invitations</div>
@@ -166,7 +180,7 @@ function MembersTab({ admin }: { admin: boolean }) {
             {data.invites.map((i) => (
               <div key={i.token} className="flex items-center gap-3 px-4 py-2 text-sm">
                 <Mail size={15} className="text-fg-3" />
-                <div className="flex-1">{i.email ?? <span className="text-fg-3">Shareable link</span>} <span className="text-fg-3 capitalize">· {i.role}</span></div>
+                <div className="flex-1">{i.email ?? <span className="text-fg-3">Shareable link</span>} <span className="text-fg-3 capitalize">· {i.role}</span>{i.boards && <span className="text-fg-3">: {(JSON.parse(i.boards) as { id: string }[]).map((b) => tree?.boards.find((x) => x.id === b.id)?.name ?? "a board").join(", ")}</span>}</div>
                 <span className="text-xs text-fg-3">expires {new Date(i.expires_at).toLocaleDateString()}</span>
                 <button className="btn-ghost btn-sm" onClick={() => { navigator.clipboard.writeText(`${location.origin}/invite/${i.token}`); toast("Link copied"); }}><Copy size={13} /></button>
                 <button className="icon-btn" onClick={async () => { await api.del(`/workspaces/${workspace!.id}/invites/${i.token}`).catch(toastError); load(); }}><Trash2 size={14} /></button>
@@ -175,6 +189,44 @@ function MembersTab({ admin }: { admin: boolean }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+interface GuestBoard { user_id: string; board_id: string; role: "viewer" | "editor"; name: string }
+
+function GuestRow({ guest, boards, all, onChange }: { guest: Member; boards: GuestBoard[]; all: { id: string; name: string; is_template?: number }[]; onChange: () => void }) {
+  const { workspace } = useApp();
+  const save = (p: Promise<unknown>) => p.catch(toastError).then(onChange);
+  const rest = all.filter((b) => !b.is_template && !boards.some((x) => x.board_id === b.id));
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-center gap-3">
+        <Avatar user={guest} size={32} />
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-medium">{guest.name}</div>
+          <div className="text-xs text-fg-3 truncate">{guest.email}{guest.last_seen_at ? ` · active ${timeAgo(guest.last_seen_at)}` : ""}</div>
+        </div>
+        <button className="btn-ghost btn-sm" onClick={async () => { if (await confirmDialog(`Make ${guest.name} a member? They'll see every main board, doc and dashboard in the workspace.`, { ok: "Make member" })) save(api.patch(`/workspaces/${workspace!.id}/members/${guest.id}`, { role: "member" })); }}>Make member</button>
+        <button className="icon-btn" title="Remove guest" onClick={async () => { if (await confirmDialog(`Remove ${guest.name}? They lose access to every board shared with them.`, { danger: true, ok: "Remove" })) save(api.del(`/workspaces/${workspace!.id}/members/${guest.id}`)); }}><Trash2 size={14} /></button>
+      </div>
+      <div className="mt-2 sm:ml-11 grid gap-1.5">
+        {boards.map((b) => (
+          <div key={b.board_id} className="flex items-center gap-2 text-sm">
+            <span className="flex-1 truncate">{b.name}</span>
+            <select aria-label={`Access to ${b.name}`} className="input h-8 w-[150px]" value={b.role} onChange={(e) => save(api.put(`/boards/${b.board_id}/members/${guest.id}`, { role: e.target.value }))}>
+              <option value="viewer">Can comment</option><option value="editor">Can edit items</option>
+            </select>
+            <button className="icon-btn" title={`Stop sharing ${b.name}`} onClick={() => save(api.del(`/boards/${b.board_id}/members/${guest.id}`))}><X size={14} /></button>
+          </div>
+        ))}
+        {rest.length > 0 && (
+          <select aria-label="Share another board" className="input h-8 max-w-[260px]" value="" onChange={(e) => e.target.value && save(api.put(`/boards/${e.target.value}/members/${guest.id}`, { role: "viewer" }))}>
+            <option value="">Share another board…</option>
+            {rest.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        )}
+      </div>
     </div>
   );
 }

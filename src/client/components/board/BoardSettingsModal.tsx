@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Copy, Globe, Lock, Users, Trash2, Plug, Link2, Mail, Code2 } from "lucide-react";
 import type { BoardKind } from "../../../shared/types";
 import { useBoardCtx } from "../../lib/board";
+import { AccessPicker, type GuestAccess } from "../GuestFields";
 import { useApp } from "../../lib/app";
 import { api } from "../../lib/api";
 import { toast, toastError } from "../../lib/toast";
@@ -39,16 +40,18 @@ export default function BoardSettingsModal({ onClose }: { onClose: () => void })
 const KINDS: { id: BoardKind; icon: React.ReactNode; title: string; desc: string }[] = [
   { id: "public", icon: <Globe size={16} />, title: "Main", desc: "Visible to everyone in the workspace" },
   { id: "private", icon: <Lock size={16} />, title: "Private", desc: "Only people you invite to this board" },
-  { id: "shareable", icon: <Users size={16} />, title: "Shareable", desc: "Private, and can include guests from outside the workspace" },
+  { id: "shareable", icon: <Users size={16} />, title: "Shareable", desc: "Visible to everyone in the workspace, and meant for sharing with guests" },
 ];
 
 function Members() {
   const { bundle, actions } = useBoardCtx();
   const { members: wsMembers, workspace, me, refreshMembers } = useApp();
+  const admin = workspace?.role === "owner" || workspace?.role === "admin";
   const owner = bundle.board.my_role === "owner";
-  const [boardMembers, setBoardMembers] = useState<{ id: string; name: string; email: string; color: string; role: string }[]>([]);
+  const [boardMembers, setBoardMembers] = useState<{ id: string; name: string; email: string; color: string; role: string; guest: number }[]>([]);
+  const [access, setAccess] = useState<GuestAccess["access"]>("viewer");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("member");
+  const [role, setRole] = useState(admin ? "member" : "guest");
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const priv = bundle.board.kind !== "public";
@@ -59,8 +62,11 @@ function Members() {
     if (!workspace) return;
     setBusy(true);
     try {
-      const r = await api.post<{ added?: boolean; link: string; emailed?: boolean }>(`/workspaces/${workspace.id}/invites`, { email: email || undefined, role });
-      if (r.added) toast(`${email} was added to the workspace`, { icon: "✅" });
+      const r = await api.post<{ added?: boolean; link: string; emailed?: boolean }>(`/workspaces/${workspace.id}/invites`, { email: email || undefined, role, ...(role === "guest" ? { boardIds: [bundle.board.id], access } : {}) });
+      if (r.added) {
+        toast(role === "guest" ? `Shared with ${email}` : `${email} was added to the workspace`, { icon: "✅" });
+        load();
+      }
       else {
         setLink(r.link);
         toast(r.emailed ? `Invite emailed to ${email}` : "Invite link created: copy and share it", { icon: "✉️" });
@@ -87,36 +93,60 @@ function Members() {
   };
 
   const bmIds = new Set(boardMembers.map((m) => m.id));
+  const guests = boardMembers.filter((m) => m.guest);
+  const staff = boardMembers.filter((m) => !m.guest);
+  const wsStaff = wsMembers.filter((m) => m.role !== "guest");
   return (
     <div className="space-y-5">
-      <div>
-        <div className="label">Invite people to the workspace</div>
-        <div className="flex gap-2">
-          <div className="relative flex-1">
+      {(admin || owner) && <div>
+        <div className="label">{role === "guest" ? "Share this board with a guest" : "Invite people to the workspace"}</div>
+        <div className="flex flex-wrap gap-2">
+          <div className="relative flex-1 min-w-[200px]">
             <Mail size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-3" />
             <input className="input pl-9" placeholder="name@company.com (or leave empty for a link)" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => e.key === "Enter" && invite()} />
           </div>
           <select className="input w-[120px]" value={role} onChange={(e) => setRole(e.target.value)}>
-            <option value="member">Member</option>
-            <option value="viewer">Viewer</option>
-            <option value="guest">Guest</option>
-            <option value="admin">Admin</option>
+            {admin && <option value="member">Member</option>}
+            {admin && <option value="viewer">Viewer</option>}
+            {owner && <option value="guest">Guest</option>}
+            {admin && <option value="admin">Admin</option>}
           </select>
           <button className="btn-primary" onClick={invite} disabled={busy}>{busy ? <Spinner size={15} className="text-white" /> : "Invite"}</button>
         </div>
+        {role === "guest" && <AccessPicker value={access} onChange={setAccess} />}
         {link && (
           <div className="mt-2 flex items-center gap-2 text-sm bg-surface-2 rounded-lg px-3 py-2">
             <Link2 size={14} /> <code className="truncate flex-1">{link}</code>
             <button className="btn-ghost btn-sm" onClick={() => { navigator.clipboard.writeText(link); toast("Copied"); }}><Copy size={13} /> Copy</button>
           </div>
         )}
-      </div>
+      </div>}
+
+      {guests.length > 0 && (
+        <div>
+          <div className="label">Guests on this board ({guests.length})</div>
+          <div className="card divide-y divide-line-soft">
+            {guests.map((m) => (
+              <div key={m.id} className="flex items-center gap-3 px-3 py-2">
+                <Avatar user={m} size={28} />
+                <div className="flex-1 min-w-0"><div className="text-sm font-medium">{m.name}</div><div className="text-xs text-fg-3 truncate">{m.email}</div></div>
+                {owner ? (
+                  <select aria-label={`Access for ${m.name}`} className="input h-8 w-[150px]" value={m.role === "viewer" ? "viewer" : "editor"} onChange={(e) => setBoardRole(m.id, e.target.value)}>
+                    <option value="viewer">Can comment</option><option value="editor">Can edit items</option>
+                  </select>
+                ) : <span className="text-sm text-fg-3">{m.role === "viewer" ? "Can comment" : "Can edit items"}</span>}
+                {owner && <button className="icon-btn" title={`Stop sharing with ${m.name}`} onClick={() => setBoardRole(m.id, null)}><Trash2 size={14} /></button>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {priv && (
         <div>
-          <div className="label">Board members ({boardMembers.length})</div>
+          <div className="label">Board members ({staff.length})</div>
           <div className="card divide-y divide-line-soft">
-            {boardMembers.map((m) => (
+            {staff.map((m) => (
               <div key={m.id} className="flex items-center gap-3 px-3 py-2">
                 <Avatar user={m} size={28} />
                 <div className="flex-1 min-w-0"><div className="text-sm font-medium">{m.name}{m.id === me?.id && " (you)"}</div><div className="text-xs text-fg-3">{m.email}</div></div>
@@ -142,9 +172,9 @@ function Members() {
 
       {!priv && (
         <div>
-          <div className="label">Workspace members with access ({wsMembers.length})</div>
+          <div className="label">Workspace members with access ({wsStaff.length})</div>
           <div className="card divide-y divide-line-soft max-h-[300px] overflow-y-auto">
-            {wsMembers.map((m) => (
+            {wsStaff.map((m) => (
               <div key={m.id} className="flex items-center gap-3 px-3 py-2">
                 <Avatar user={m} size={28} />
                 <div className="flex-1 min-w-0"><div className="text-sm font-medium">{m.name}</div><div className="text-xs text-fg-3">{m.email}</div></div>

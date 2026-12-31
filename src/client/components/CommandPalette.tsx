@@ -16,7 +16,7 @@ interface Result {
 }
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { tree, workspace, me, refreshMe } = useApp();
+  const { tree, workspace, me, refreshMe, guest } = useApp();
   const nav = useNavigate();
   const [q, setQ] = useState("");
   const [semantic, setSemantic] = useState(false);
@@ -61,10 +61,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: "home", label: "Home", icon: <Home size={16} />, run: go("/") },
       { id: "mywork", label: "My work", icon: <Briefcase size={16} />, run: go("/my-work") },
       { id: "inbox", label: "Inbox", icon: <Bell size={16} />, run: go("/inbox") },
+      ...(guest ? [] : [
       { id: "goals", label: "Goals", icon: <Target size={16} />, run: go("/goals") },
       { id: "settings", label: "Workspace settings", icon: <Settings size={16} />, run: go("/workspace") },
       { id: "newboard", label: "Create board…", icon: <Plus size={16} />, run: () => { onClose(); window.dispatchEvent(new CustomEvent("dw:create-board")); } },
       { id: "aiboard", label: "Build a board with AI…", icon: <Sparkles size={16} className="text-brand" />, run: () => { onClose(); window.dispatchEvent(new CustomEvent("dw:create-board", { detail: { ai: true } })); } },
+      ]),
       { id: "theme", label: "Toggle dark mode", icon: <Moon size={16} />, run: async () => { onClose(); const dark = document.documentElement.classList.contains("dark"); await api.patch("/auth/me", { settings: { theme: dark ? "light" : "dark" } }); refreshMe(); } },
     ];
     const local: Result[] = [
@@ -77,7 +79,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const docs: Result[] = (remote?.docs ?? []).filter((d) => !local.some((l) => l.id === "d" + d.id)).map((d) => ({ id: "d" + d.id, label: d.title, hint: "Doc", icon: <FileText size={16} />, run: go(`/docs/${d.id}`) }));
     return [...local.filter(match).slice(0, 8), ...items, ...docs, ...nav0.filter(match)];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, tree, remote, me]);
+  }, [q, tree, remote, me, guest]);
 
   useEffect(() => setIdx(0), [q]);
 

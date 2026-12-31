@@ -31,7 +31,7 @@ export function useCellEnv(): CellEnv {
       readOnly: b.readOnly,
       meId: me?.id,
       setValue: (itemId, columnId, value) => void b.actions.setValue(itemId, columnId, value).catch(() => undefined),
-      updateColumnSettings: b.readOnly ? undefined : (columnId, settings) => void b.actions.updateColumn(columnId, { settings }),
+      updateColumnSettings: !b.canManage ? undefined : (columnId, settings) => void b.actions.updateColumn(columnId, { settings }),
       loadRelationItems: async (col: Column) => {
         if (col.type === "dependency") return b.derived.topItems.map((i) => ({ id: i.id, name: i.name, board_id: i.board_id }));
         const lists = await Promise.all((col.settings.boardIds ?? []).map(loadBoardItemsLite));
@@ -39,6 +39,6 @@ export function useCellEnv(): CellEnv {
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [b.bundle, b.derived, b.readOnly, me?.id],
+    [b.bundle, b.derived, b.readOnly, b.canManage, me?.id],
   );
 }

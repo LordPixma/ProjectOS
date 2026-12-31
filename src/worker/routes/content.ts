@@ -192,7 +192,8 @@ r.get("/workspaces/:id/goals", async (c) => {
 
 r.get("/goals/:id", async (c) => {
   const g = await first<{ workspace_id: string }>(c.env.DB, "SELECT workspace_id FROM goals WHERE id = ?", c.req.param("id"));
-  if (!g || !(await workspaceRole(c.env, g.workspace_id, c.get("user").id))) notFound("Goal not found");
+  if (!g) notFound("Goal not found");
+  await requireWorkspace(c.env, g.workspace_id, c.get("user").id);
   return c.json((await goalsWithProgress(c.env, g.workspace_id)).find((x) => x.id === c.req.param("id")));
 });
 

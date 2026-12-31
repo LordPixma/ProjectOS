@@ -20,7 +20,8 @@ const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().sli
 const status = (labels = DEFAULT_STATUS_LABELS) => ({ labels: labels.map((l) => ({ ...l })) });
 const opts = (...names: string[]) => ({ options: names.map((label, i) => ({ id: `o${i + 1}`, label, color: ["#579bfc", "#a25ddc", "#00c875", "#fdab3d", "#ff158a", "#0086c0"][i % 6] })) });
 
-export const TEMPLATES: Record<string, BoardSpec & { category: string; summary: string }> = {
+/** Built on each call: in a Worker the clock stands at zero until a request arrives, so dates can't be worked out at startup. */
+export const templates = (): Record<string, BoardSpec & { category: string; summary: string }> => ({
   project: {
     category: "Project management",
     summary: "Plan, track and deliver projects with owners, timelines and priorities.",
@@ -213,10 +214,10 @@ export const TEMPLATES: Record<string, BoardSpec & { category: string; summary: 
     ],
     items: [{ group: 0, name: "Item 1" }, { group: 0, name: "Item 2" }, { group: 1, name: "Item 3" }],
   },
-};
+});
 
 export function templateList() {
-  return Object.entries(TEMPLATES).map(([id, t]) => ({ id, name: t.name, icon: t.icon, category: t.category, summary: t.summary, columns: t.columns.map((c) => c.type) }));
+  return Object.entries(templates()).map(([id, t]) => ({ id, name: t.name, icon: t.icon, category: t.category, summary: t.summary, columns: t.columns.map((c) => c.type) }));
 }
 
 /** Create a whole board (groups, columns, items, views, automations) in one D1 batch. */

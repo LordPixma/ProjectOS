@@ -45,7 +45,7 @@ r.get("/portfolio", async (c) => {
   const uid = c.get("user").id;
   const wsId = c.req.query("workspace");
   if (!wsId) return c.json({ error: "workspace is required" }, 400);
-  await requireWorkspace(c.env, wsId, uid, "view");
+  await requireWorkspace(c.env, wsId, uid, "guest"); // only counts boards they can see
   const ids = await visibleBoardIds(c.env, uid, wsId);
   const boards = ids.length
     ? await all<{ id: string; name: string; icon: string | null; folder: string | null; item_noun: string; updated_at: number }>(
@@ -131,7 +131,7 @@ r.get("/search", async (c) => {
   const boards = boardIds.length
     ? await all(c.env.DB, `SELECT id, name, icon, workspace_id FROM boards WHERE id IN (${qs(Math.min(boardIds.length, 90))}) AND name LIKE ? LIMIT 10`, ...boardIds.slice(0, 90), like)
     : [];
-  const wsIds = (await all<{ workspace_id: string }>(c.env.DB, "SELECT workspace_id FROM workspace_members WHERE user_id = ?", uid)).map((w) => w.workspace_id).filter((w) => !wsId || w === wsId);
+  const wsIds = (await all<{ workspace_id: string }>(c.env.DB, "SELECT workspace_id FROM workspace_members WHERE user_id = ? AND role != 'guest'", uid)).map((w) => w.workspace_id).filter((w) => !wsId || w === wsId);
   const docs = wsIds.length
     ? await all(c.env.DB, `SELECT id, title, icon, workspace_id, substr(content, 1, 200) AS snippet FROM docs WHERE workspace_id IN (${qs(wsIds.length)}) AND (title LIKE ? OR content LIKE ?) LIMIT 10`, ...wsIds, like, like)
     : [];

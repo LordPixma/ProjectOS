@@ -1,14 +1,16 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv, Env } from "../env";
-import type { AutomationAction } from "../../shared/types";
-import { all, badRequest, first, notFound, now, run, toAutomation, sentOnly } from "../lib/db";
+import type { AutomationAction, Board } from "../../shared/types";
+import { all, badRequest, first, forbidden, notFound, now, run, toAutomation, sentOnly } from "../lib/db";
 import { requireBoard, workspaceRole } from "../lib/perms";
 import { newId } from "../../shared/columns";
 import { startRun } from "../lib/automations";
 import { randomToken } from "../lib/auth";
 
 const r = new Hono<AppEnv>();
+
+const notForGuests = (board: Board) => board.guest && forbidden("Guests can't see automations");
 
 const AutoBody = z.object({
   name: z.string().min(1).max(300),
@@ -31,12 +33,12 @@ async function checkActions(env: Env, userId: string, workspaceId: string, actio
 }
 
 r.get("/boards/:boardId/automations", async (c) => {
-  await requireBoard(c.env, c.req.param("boardId"), c.get("user").id);
+  notForGuests(await requireBoard(c.env, c.req.param("boardId"), c.get("user").id));
   return c.json((await all(c.env.DB, "SELECT * FROM automations WHERE board_id = ? ORDER BY created_at", c.req.param("boardId"))).map(toAutomation));
 });
 
 r.get("/boards/:boardId/automation-runs", async (c) => {
-  await requireBoard(c.env, c.req.param("boardId"), c.get("user").id);
+  notForGuests(await requireBoard(c.env, c.req.param("boardId"), c.get("user").id));
   return c.json(
     await all(
       c.env.DB,
@@ -50,7 +52,7 @@ r.get("/boards/:boardId/automation-runs", async (c) => {
 
 r.post("/boards/:boardId/automations", async (c) => {
   const boardId = c.req.param("boardId");
-  const board = await requireBoard(c.env, boardId, c.get("user").id, "edit");
+  const board = await requireBoard(c.env, boardId, c.get("user").id, "manage");
   const body = AutoBody.parse(await c.req.json());
   await checkActions(c.env, c.get("user").id, board.workspace_id, body.actions);
   const id = newId("au_");
@@ -65,14 +67,14 @@ r.post("/boards/:boardId/automations", async (c) => {
 r.get("/automations/:id", async (c) => {
   const cur = await first(c.env.DB, "SELECT * FROM automations WHERE id = ?", c.req.param("id"));
   if (!cur) notFound("Automation not found");
-  await requireBoard(c.env, cur.board_id as string, c.get("user").id);
+  notForGuests(await requireBoard(c.env, cur.board_id as string, c.get("user").id));
   return c.json(toAutomation(cur));
 });
 
 r.patch("/automations/:id", async (c) => {
   const cur = await first(c.env.DB, "SELECT * FROM automations WHERE id = ?", c.req.param("id"));
   if (!cur) notFound("Automation not found");
-  const board = await requireBoard(c.env, cur.board_id as string, c.get("user").id, "edit");
+  const board = await requireBoard(c.env, cur.board_id as string, c.get("user").id, "manage");
   const raw = (await c.req.json()) as Record<string, unknown>;
   const body = sentOnly(AutoBody.partial().parse(raw), raw);
   const a = toAutomation(cur);
@@ -93,7 +95,7 @@ r.patch("/automations/:id", async (c) => {
 r.delete("/automations/:id", async (c) => {
   const cur = await first(c.env.DB, "SELECT board_id FROM automations WHERE id = ?", c.req.param("id"));
   if (!cur) notFound("Automation not found");
-  await requireBoard(c.env, cur.board_id as string, c.get("user").id, "edit");
+  await requireBoard(c.env, cur.board_id as string, c.get("user").id, "manage");
   await run(c.env.DB, "DELETE FROM automations WHERE id = ?", c.req.param("id"));
   return c.json({ ok: true });
 });
@@ -102,7 +104,7 @@ r.delete("/automations/:id", async (c) => {
 r.post("/automations/:id/run", async (c) => {
   const cur = await first(c.env.DB, "SELECT * FROM automations WHERE id = ?", c.req.param("id"));
   if (!cur) notFound("Automation not found");
-  await requireBoard(c.env, cur.board_id as string, c.get("user").id, "edit");
+  await requireBoard(c.env, cur.board_id as string, c.get("user").id, "manage");
   const { itemId } = z.object({ itemId: z.string().nullable().optional() }).parse(await c.req.json().catch(() => ({})));
   if (itemId && !(await first(c.env.DB, "SELECT 1 FROM items WHERE id = ? AND board_id = ? AND deleted_at IS NULL", itemId, cur.board_id))) badRequest("That item isn't on this automation's board");
   const runId = await startRun(c.env, c.executionCtx, toAutomation(cur), itemId ?? null);

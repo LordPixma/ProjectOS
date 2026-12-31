@@ -3,14 +3,23 @@ import { z } from "zod";
 import type { AppEnv, Env } from "../env";
 import type { Board, Column, Item, Member } from "../../shared/types";
 import { all, badRequest, first, notFound, now, run, toColumn, toGroup, toItem, toView, nextPosition, qs, parseJSON, toBoard, sentOnly } from "../lib/db";
-import { requireBoard, requireWorkspace } from "../lib/perms";
+import { requireBoard, requireWorkspace, visibleBoardIds, workspaceRole } from "../lib/perms";
 import { COLUMN_TYPE_MAP, GROUP_COLORS, newId, valueToText } from "../../shared/columns";
 import { withComputed } from "../../shared/derived";
 import { broadcast, logActivity, track, indexBoardLater } from "../lib/events";
-import { TEMPLATES, instantiateBoard, templateList, type BoardSpec } from "../lib/templates";
+import { templates, instantiateBoard, templateList, type BoardSpec } from "../lib/templates";
 import { createItem } from "../lib/items";
+import { dropLive } from "../realtime";
 
 const r = new Hono<AppEnv>();
+
+/** Guests see who's on the board or named in it, without email addresses, and not the rest of the workspace. */
+async function peopleForGuest(env: Env, board: Board, members: Member[], items: Record<string, unknown>[], userId: string | null) {
+  const rows = await all<{ id: string }>(env.DB, "SELECT user_id AS id FROM board_members WHERE board_id = ?1 UNION SELECT user_id FROM updates WHERE board_id = ?1", board.id);
+  const ids = new Set([board.owner_id, userId, ...rows.map((r) => r.id), ...items.map((i) => i.created_by as string)]);
+  const text = items.map((i) => i.vals).join();
+  return members.filter((m) => ids.has(m.id) || text.includes(m.id)).map((m) => (m.id === userId ? m : { ...m, email: "" }));
+}
 
 export async function loadBundle(env: Env, board: Board, userId: string | null, opts: { includeArchived?: boolean } = {}) {
   const [groups, columns, items, views, members, counts] = await Promise.all([
@@ -45,9 +54,12 @@ export async function loadBundle(env: Env, board: Board, userId: string | null, 
     const rows = await all(env.DB, `SELECT id, name, board_id, vals FROM items WHERE id IN (${qs(chunk.length)}) AND deleted_at IS NULL`, ...chunk);
     for (const r of rows) related[r.id as string] = { id: r.id as string, name: r.name as string, board_id: r.board_id as string, vals: parseJSON(r.vals, {}) };
   }
-  const relBoardIds = [...new Set(cols.flatMap((c) => (c.type === "board_relation" ? c.settings.boardIds ?? [] : [])))].filter((b) => b !== board.id);
+  const allRelBoardIds = [...new Set(cols.flatMap((c) => (c.type === "board_relation" ? c.settings.boardIds ?? [] : [])))].filter((b) => b !== board.id);
+  const seen = board.guest && userId ? new Set(await visibleBoardIds(env, userId, board.workspace_id)) : null;
+  const relBoardIds = seen ? allRelBoardIds.filter((b) => seen.has(b)) : allRelBoardIds;
+  if (seen) for (const [id, r] of Object.entries(related)) if (r.board_id !== board.id && !seen.has(r.board_id)) delete related[id];
   const relatedColumns = relBoardIds.length ? (await all(env.DB, `SELECT * FROM columns WHERE board_id IN (${qs(relBoardIds.length)})`, ...relBoardIds)).map(toColumn) : [];
-  return { board, groups: groups.map(toGroup), columns: cols, items: itemList, views: views.map(toView), members, related, relatedColumns: [...relatedColumns, ...cols] };
+  return { board, groups: groups.map(toGroup), columns: cols, items: itemList, views: views.map(toView), members: board.guest ? await peopleForGuest(env, board, members, items, userId) : members, related, relatedColumns: [...relatedColumns, ...cols] };
 }
 
 // ---- Templates ----
@@ -73,7 +85,7 @@ r.post("/", async (c) => {
     const src = await requireBoard(c.env, body.fromBoardId, uid);
     spec = await boardToSpec(c.env, src, body.withItems);
   } else {
-    spec = structuredClone(TEMPLATES[body.template ?? "blank"] ?? TEMPLATES.blank);
+    spec = templates()[body.template ?? "blank"] ?? templates().blank;
   }
   if (body.name) spec.name = body.name;
   const id = await instantiateBoard(c.env, body.workspaceId, uid, spec, { folderId: body.folderId, kind: body.kind, withItems: body.withItems });
@@ -123,7 +135,7 @@ r.get("/:id", async (c) => {
 
 r.patch("/:id", async (c) => {
   const id = c.req.param("id");
-  const board = await requireBoard(c.env, id, c.get("user").id, "edit");
+  const board = await requireBoard(c.env, id, c.get("user").id, "manage");
   const body = z
     .object({
       name: z.string().min(1).max(200).optional(),
@@ -171,6 +183,7 @@ r.post("/:id/restore", async (c) => {
 r.post("/:id/duplicate", async (c) => {
   const uid = c.get("user").id;
   const board = await requireBoard(c.env, c.req.param("id"), uid);
+  await requireWorkspace(c.env, board.workspace_id, uid, "edit");
   const body = z.object({ withItems: z.boolean().default(true), name: z.string().optional() }).parse(await c.req.json().catch(() => ({})));
   const spec = await boardToSpec(c.env, board, body.withItems);
   spec.name = body.name ?? `${board.name} (copy)`;
@@ -181,18 +194,27 @@ r.post("/:id/duplicate", async (c) => {
 
 // ---- Board members (private boards, guests) ----
 r.get("/:id/members", async (c) => {
-  await requireBoard(c.env, c.req.param("id"), c.get("user").id);
-  return c.json(await all(c.env.DB, "SELECT u.id, u.name, u.email, u.color, bm.role FROM board_members bm JOIN users u ON u.id = bm.user_id WHERE bm.board_id = ?", c.req.param("id")));
+  const board = await requireBoard(c.env, c.req.param("id"), c.get("user").id);
+  const rows = await all<{ id: string; email: string }>(
+    c.env.DB,
+    `SELECT u.id, u.name, u.email, u.color, bm.role, wm.role = 'guest' AS guest FROM board_members bm JOIN users u ON u.id = bm.user_id
+       JOIN boards b ON b.id = bm.board_id JOIN workspace_members wm ON wm.workspace_id = b.workspace_id AND wm.user_id = u.id WHERE bm.board_id = ? ORDER BY u.name`,
+    c.req.param("id"),
+  );
+  const uid = c.get("user").id;
+  return c.json(board.guest ? rows.map((m) => (m.id === uid ? m : { ...m, email: "" })) : rows);
 });
 r.put("/:id/members/:userId", async (c) => {
-  await requireBoard(c.env, c.req.param("id"), c.get("user").id, "owner");
+  const board = await requireBoard(c.env, c.req.param("id"), c.get("user").id, "owner");
   const { role } = z.object({ role: z.enum(["owner", "editor", "viewer"]) }).parse(await c.req.json());
+  if (!(await workspaceRole(c.env, board.workspace_id, c.req.param("userId")))) badRequest("They aren't in this workspace");
   await run(c.env.DB, "INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, ?) ON CONFLICT(board_id, user_id) DO UPDATE SET role = excluded.role", c.req.param("id"), c.req.param("userId"), role);
   return c.json({ ok: true });
 });
 r.delete("/:id/members/:userId", async (c) => {
   await requireBoard(c.env, c.req.param("id"), c.get("user").id, "owner");
   await run(c.env.DB, "DELETE FROM board_members WHERE board_id = ? AND user_id = ?", c.req.param("id"), c.req.param("userId"));
+  c.executionCtx.waitUntil(dropLive(c.env, [`board:${c.req.param("id")}`], c.req.param("userId")));
   return c.json({ ok: true });
 });
 
@@ -209,7 +231,7 @@ r.post("/:id/share", async (c) => {
 // ---- Groups ----
 r.post("/:id/groups", async (c) => {
   const id = c.req.param("id");
-  await requireBoard(c.env, id, c.get("user").id, "edit");
+  await requireBoard(c.env, id, c.get("user").id, "manage");
   const body = z.object({ name: z.string().max(200).default("New group"), color: z.string().optional(), top: z.boolean().default(true) }).parse(await c.req.json().catch(() => ({})));
   const count = await first<{ n: number; minp: number | null }>(c.env.DB, "SELECT COUNT(*) AS n, MIN(position) AS minp FROM groups_ WHERE board_id = ?", id);
   const group = {
@@ -228,7 +250,7 @@ r.post("/:id/groups", async (c) => {
 
 r.patch("/:id/groups/:gid", async (c) => {
   const id = c.req.param("id");
-  await requireBoard(c.env, id, c.get("user").id, "edit");
+  await requireBoard(c.env, id, c.get("user").id, "manage");
   const body = z.object({ name: z.string().max(200).optional(), color: z.string().optional(), position: z.number().optional(), collapsed: z.number().optional() }).parse(await c.req.json());
   for (const [k, v] of Object.entries(body)) if (v !== undefined) await run(c.env.DB, `UPDATE groups_ SET ${k} = ? WHERE id = ? AND board_id = ?`, v, c.req.param("gid"), id);
   const g = await first(c.env.DB, "SELECT * FROM groups_ WHERE id = ?", c.req.param("gid"));
@@ -238,7 +260,7 @@ r.patch("/:id/groups/:gid", async (c) => {
 
 r.delete("/:id/groups/:gid", async (c) => {
   const id = c.req.param("id");
-  await requireBoard(c.env, id, c.get("user").id, "edit");
+  await requireBoard(c.env, id, c.get("user").id, "manage");
   const n = await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM groups_ WHERE board_id = ? AND archived_at IS NULL", id);
   if ((n?.n ?? 0) <= 1) badRequest("A board needs at least one group");
   if (c.req.query("archive") === "1") await run(c.env.DB, "UPDATE groups_ SET archived_at = ? WHERE id = ?", now(), c.req.param("gid"));
@@ -250,7 +272,7 @@ r.delete("/:id/groups/:gid", async (c) => {
 r.post("/:id/groups/:gid/duplicate", async (c) => {
   const id = c.req.param("id");
   const uid = c.get("user").id;
-  await requireBoard(c.env, id, uid, "edit");
+  await requireBoard(c.env, id, uid, "manage");
   const src = await first<{ name: string; color: string; position: number }>(c.env.DB, "SELECT * FROM groups_ WHERE id = ?", c.req.param("gid"));
   if (!src) badRequest("No group");
   const gid = newId("g_");
@@ -274,7 +296,7 @@ const ColumnBody = z.object({
 
 r.post("/:id/columns", async (c) => {
   const id = c.req.param("id");
-  await requireBoard(c.env, id, c.get("user").id, "edit");
+  await requireBoard(c.env, id, c.get("user").id, "manage");
   const body = ColumnBody.parse(await c.req.json());
   const def = COLUMN_TYPE_MAP[body.type];
   if (!def) badRequest("Unknown column type");
@@ -303,7 +325,7 @@ r.post("/:id/columns", async (c) => {
 
 r.patch("/:id/columns/:cid", async (c) => {
   const id = c.req.param("id");
-  await requireBoard(c.env, id, c.get("user").id, "edit");
+  await requireBoard(c.env, id, c.get("user").id, "manage");
   const raw = (await c.req.json()) as Record<string, unknown>;
   const body = sentOnly(ColumnBody.partial().parse(raw), raw) as Record<string, unknown> & { position?: number };
   const extra = z.object({ position: z.number().optional() }).parse(body);
@@ -329,7 +351,7 @@ r.patch("/:id/columns/:cid", async (c) => {
 
 r.delete("/:id/columns/:cid", async (c) => {
   const id = c.req.param("id");
-  await requireBoard(c.env, id, c.get("user").id, "edit");
+  await requireBoard(c.env, id, c.get("user").id, "manage");
   const cid = c.req.param("cid");
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM columns WHERE id = ? AND board_id = ?").bind(cid, id),
@@ -344,7 +366,7 @@ r.delete("/:id/columns/:cid", async (c) => {
 r.post("/:id/views", async (c) => {
   const id = c.req.param("id");
   const uid = c.get("user").id;
-  await requireBoard(c.env, id, uid, "edit");
+  await requireBoard(c.env, id, uid, "manage");
   const body = z.object({ name: z.string().min(1).max(100), type: z.enum(["table", "kanban", "calendar", "timeline", "chart", "form", "files", "workload"]), settings: z.record(z.string(), z.unknown()).default({}), personal: z.boolean().default(false) }).parse(await c.req.json());
   if (body.type === "form" && !body.settings.form) {
     // a new form is open straight away, asking for the board's simple input columns
@@ -370,7 +392,7 @@ r.post("/:id/views", async (c) => {
 
 r.patch("/:id/views/:vid", async (c) => {
   const id = c.req.param("id");
-  await requireBoard(c.env, id, c.get("user").id, "edit");
+  await requireBoard(c.env, id, c.get("user").id, "manage");
   const body = z.object({ name: z.string().min(1).max(100).optional(), settings: z.record(z.string(), z.unknown()).optional(), position: z.number().optional() }).parse(await c.req.json());
   const cur = await first(c.env.DB, "SELECT * FROM views WHERE id = ? AND board_id = ?", c.req.param("vid"), id);
   if (!cur) badRequest("No view");
@@ -385,7 +407,7 @@ r.patch("/:id/views/:vid", async (c) => {
 
 r.delete("/:id/views/:vid", async (c) => {
   const id = c.req.param("id");
-  await requireBoard(c.env, id, c.get("user").id, "edit");
+  await requireBoard(c.env, id, c.get("user").id, "manage");
   await run(c.env.DB, "DELETE FROM views WHERE id = ? AND board_id = ?", c.req.param("vid"), id);
   broadcast(c.env, c.executionCtx, id, { t: "view.delete", id: c.req.param("vid") });
   return c.json({ ok: true });
@@ -466,7 +488,7 @@ export function parseCSV(text: string): string[][] {
 r.post("/:id/import", async (c) => {
   const id = c.req.param("id");
   const uid = c.get("user").id;
-  await requireBoard(c.env, id, uid, "edit");
+  await requireBoard(c.env, id, uid, "manage");
   const body = z.object({ csv: z.string().max(5_000_000), mapping: z.array(z.string()), hasHeader: z.boolean().default(true), createColumns: z.boolean().default(false) }).parse(await c.req.json());
   const rows = parseCSV(body.csv);
   const header = body.hasHeader ? rows.shift() ?? [] : [];

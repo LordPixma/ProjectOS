@@ -15,6 +15,7 @@ This is the feature set I built against. It was assembled from the core of monda
 | Favourites | both | ✅ |
 | Roles: owner / admin / member / viewer / guest | monday | ✅ |
 | Board privacy: main / private / shareable; board-level owner, editor and viewer roles | monday | ✅ |
+| Guests for clients and contractors: they see only the boards you share, and can comment or edit items (per board); board owners can invite them | monday | ✅ |
 | Invites by email or shareable link, pending invites, revoke | both | ✅ |
 | Teams | monday Teams, ClickUp Teams | ✅ |
 | Public REST API (`/api/v1`), including automations, goals and dashboard numbers, with a reference page, OpenAPI file, and read-only or expiring tokens | monday API, ClickUp API | ✅ |
